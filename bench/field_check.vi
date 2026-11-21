@@ -1,0 +1,22 @@
+
+use #zkvine::{babybear, m31};
+
+#[configurable]
+const count: N32 = 2000;
+
+/// Folds add, sub and mul over a deterministic sequence in each field.
+/// `ref/field_ref.py` prints the same line.
+pub fn main(&io: &IO) {
+  let x = 123456789;
+  let m = 1;
+  let b = babybear::one;
+  for _ in 0..count {
+    x = x * 1664525 + 1013904223;
+    let a = x >> 1;
+    let am = if a >= m31::p { a - m31::p } else { a };
+    m = m31::sub(m31::add(m31::mul(m, am), am), m31::mul(am, am));
+    let ab = babybear::to_mont(if a >= babybear::p { a - babybear::p } else { a });
+    b = babybear::sub(babybear::add(babybear::mul(b, ab), ab), babybear::mul(ab, ab));
+  }
+  io.println("m31 = {m}; babybear = {babybear::from_mont(b)}");
+}

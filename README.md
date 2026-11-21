@@ -1,0 +1,33 @@
+# zkvine
+
+Zero-knowledge proving kernels written in [Vine](https://github.com/VineLang/vine), measured
+on the IVM in interactions, depth and breadth.
+
+State: an experiment. Two fields and two NTTs exist and agree with a Python reference.
+Nothing here is constant-time or reviewed, and nothing should be used to protect anything.
+
+## Contents
+
+| Path | Holds |
+|---|---|
+| `zkvine/babybear.vi` | BabyBear (p = 15·2²⁷ + 1): add, sub, Montgomery mul, pow, roots of unity |
+| `zkvine/m31.vi` | Mersenne-31 (p = 2³¹ − 1): add, sub, mul |
+| `zkvine/ntt.vi` | Radix-2 NTT over BabyBear on a `List[N32]` |
+| `zkvine/tree_ntt.vi` | The same transform on a perfect binary tree |
+| `bench/` | Benchmark programs and `run.sh` |
+| `ref/` | Python references that print the same lines |
+| `NOTES.md` | Results, open questions, status log |
+
+## Run
+
+Needs a `vine` binary built from VineLang/vine (tested at commit `cf0c325`) and Python 3.
+
+```sh
+VINE=/path/to/vine bench/run.sh 8 12 16      # both NTTs, checked against ref/ntt_ref.py
+vine run bench/field_check.vi --lib zkvine   # compare with: python3 ref/field_ref.py
+```
+
+## Result so far
+
+At n = 2¹⁶ the list NTT runs at depth 4,196,170 and breadth 22; the tree NTT at depth 1,321
+and breadth 45,142, with 38% fewer interactions. The table and its conditions are in `NOTES.md`.

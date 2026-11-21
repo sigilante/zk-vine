@@ -1,0 +1,72 @@
+
+/// The BabyBear field, p = 15 * 2^27 + 1, with elements held in Montgomery
+/// form (a * 2^32 mod p) as an `N32` below `p`.
+
+pub const p: N32 = 2013265921;
+
+/// p^-1 mod 2^32.
+const mu: N32 = 2281701377;
+
+/// 2^64 mod p; multiplying by it converts into Montgomery form.
+const r2: N32 = 1172168163;
+
+/// 2^32 mod p; the Montgomery form of one.
+pub const one: N32 = 268435454;
+
+/// A generator of the subgroup of order 2^27 (plain form): 31^15 mod p.
+pub const root_27: N32 = 440564289;
+
+pub fn add(a: N32, b: N32) -> N32 {
+  let s = a + b;
+  if s >= p {
+    s - p
+  } else {
+    s
+  }
+}
+
+pub fn sub(a: N32, b: N32) -> N32 {
+  if a >= b {
+    a - b
+  } else {
+    a + p - b
+  }
+}
+
+/// Montgomery product: a * b * 2^-32 mod p.
+pub fn mul(a: N32, b: N32) -> N32 {
+  let N64((lo, hi)) = N64::mul_n32_n32(a, b);
+  let t = lo * mu;
+  let N64((_, u)) = N64::mul_n32_n32(t, p);
+  if hi >= u {
+    hi - u
+  } else {
+    hi + p - u
+  }
+}
+
+pub fn to_mont(a: N32) -> N32 {
+  mul(a, r2)
+}
+
+pub fn from_mont(a: N32) -> N32 {
+  mul(a, 1)
+}
+
+/// base^exp, with `base` and the result in Montgomery form.
+pub fn pow(base: N32, exp: N32) -> N32 {
+  let acc = one;
+  while exp != 0 {
+    if exp & 1 == 1 {
+      acc = mul(acc, base);
+    }
+    base = mul(base, base);
+    exp = exp >> 1;
+  }
+  acc
+}
+
+/// A primitive 2^log_n-th root of unity, in Montgomery form.
+pub fn root(log_n: N32) -> N32 {
+  pow(to_mont(root_27), 1 << (27 - log_n))
+}

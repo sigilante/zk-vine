@@ -1,0 +1,36 @@
+
+use #zkvine::babybear;
+
+/// Radix-2 decimation-in-time NTT over BabyBear, recursive.
+/// `a` has a power-of-two length n, values in Montgomery form;
+/// `w` is a primitive n-th root of unity in Montgomery form.
+pub fn forward(a: List[N32], w: N32) -> List[N32] {
+  if a.len() == 1 {
+    return a;
+  }
+  let even = [];
+  let odd = [];
+  let parity = false;
+  for x in a {
+    if parity {
+      odd.push_back(x);
+    } else {
+      even.push_back(x);
+    }
+    parity = !parity;
+  }
+  let w2 = babybear::mul(w, w);
+  let e = forward(even, w2);
+  let o = forward(odd, w2);
+  let lo = [];
+  let hi = [];
+  let wk = babybear::one;
+  for x in e {
+    let y = o.pop_front().assume();
+    let t = babybear::mul(wk, y);
+    lo.push_back(babybear::add(x, t));
+    hi.push_back(babybear::sub(x, t));
+    wk = babybear::mul(wk, w);
+  }
+  lo ++ hi
+}

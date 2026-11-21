@@ -1,0 +1,70 @@
+
+use #zkvine::babybear;
+
+/// A perfect binary tree of field elements, indexed least-significant bit first:
+/// the left child holds the even indices and the right child the odd ones.
+pub enum* Tree {
+  Leaf(N32),
+  Node(Tree, Tree),
+}
+
+pub mod Tree {
+  /// The tree of `f(i)` for `i` in `0 .. 2^levels`.
+  pub fn build[F*; fn F(N32) -> N32](levels: N32, f: F) -> Tree {
+    build_from(0, 0, levels, f)
+  }
+
+  fn build_from[F*; fn F(N32) -> N32](index: N32, bit: N32, levels: N32, f: F) -> Tree {
+    if levels == 0 {
+      Tree::Leaf(f(index))
+    } else {
+      Tree::Node(
+        build_from(index, bit + 1, levels - 1, f),
+        build_from(index | (1 << bit), bit + 1, levels - 1, f),
+      )
+    }
+  }
+
+  /// The sum over all indices `i` of `f(i, value)`, wrapping.
+  pub fn .sum_indexed[F*; fn F(N32, N32) -> N32](self: Tree, f: F) -> N32 {
+    sum_from(self, 0, 0, f)
+  }
+
+  fn sum_from[F*; fn F(N32, N32) -> N32](tree: Tree, index: N32, bit: N32, f: F) -> N32 {
+    match tree {
+      Tree::Leaf(x) { f(index, x) }
+      Tree::Node(l, r) {
+        sum_from(l, index, bit + 1, f) + sum_from(r, index | (1 << bit), bit + 1, f)
+      }
+    }
+  }
+}
+
+/// Radix-2 decimation-in-time NTT over BabyBear on a tree.
+/// Values and `w` are in Montgomery form; `w` is a primitive root of unity
+/// whose order is the number of leaves.
+pub fn forward(tree: Tree, w: N32) -> Tree {
+  match tree {
+    Tree::Leaf(x) { Tree::Leaf(x) }
+    Tree::Node(even, odd) {
+      let w2 = babybear::mul(w, w);
+      butterfly(forward(even, w2), forward(odd, w2), babybear::one, w)
+    }
+  }
+}
+
+/// Combines the transforms of the even and odd halves. At a leaf with index k,
+/// `c` is w^k; the new most-significant bit is the deepest level of the result.
+fn butterfly(e: Tree, o: Tree, c: N32, v: N32) -> Tree {
+  match (e, o) {
+    (Tree::Leaf(x), Tree::Leaf(y)) {
+      let t = babybear::mul(c, y);
+      Tree::Node(Tree::Leaf(babybear::add(x, t)), Tree::Leaf(babybear::sub(x, t)))
+    }
+    (Tree::Node(e0, e1), Tree::Node(o0, o1)) {
+      let v2 = babybear::mul(v, v);
+      Tree::Node(butterfly(e0, o0, c, v2), butterfly(e1, o1, babybear::mul(c, v), v2))
+    }
+    _ { debug::error("butterfly: trees of different shapes") }
+  }
+}

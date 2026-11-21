@@ -1,0 +1,26 @@
+
+use #zkvine::{babybear, ntt};
+
+#[configurable]
+const log_n: N32 = 8;
+
+pub fn main(&io: &IO) {
+  let n = 1 << log_n;
+  let a = [];
+  for i in 0..n {
+    a.push_back(babybear::to_mont(i * i + 1));
+  }
+  let out = ntt::forward(a, babybear::root(log_n));
+  let sum = 0;
+  let k = 1;
+  let head = [];
+  for x in out {
+    let x = babybear::from_mont(x);
+    if k <= 4 {
+      head.push_back(x);
+    }
+    sum += x * k;
+    k += 1;
+  }
+  io.println("n = {n}; head = {head.join(", ")}; checksum = {sum}");
+}
