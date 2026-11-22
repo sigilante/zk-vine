@@ -56,15 +56,19 @@ Cost, with `--breadth-first`, from the difference between 101 and 201 chained co
 
 | | Interactions | Of which extrinsic calls | Depth | Breadth |
 |---|---|---|---|---|
-| One compression | 4,200 | 2,508 | 1,130 | about 4 |
-| One 64-byte block through `hash` | 6,561 | 3,130 | 1,130 | about 5 |
+| One compression | 4,238 | 2,511 | 1,080 | about 4 |
+| One 64-byte block through `hash` | 6,614 | 3,133 | 1,080 | about 6 |
 
 - 60% of a compression is extrinsic calls: the 32-bit additions, rotations and logic.
 - Depth is about 18 per round. The rounds form a chain, so one hash is sequential; breadth
   has to come from hashing many things at once.
 - Packing bytes into blocks from a `List` costs about 2,400 interactions per block on top of
   the compression.
-- One million bytes: 102,523,810 interactions, 2.3 s with no workers (one run).
+- One million bytes: 103,351,975 interactions, 1.8 s with no workers, heap high-water
+  142 MB (one run).
+
+These figures are for the version that waits for its state (below). Before that change a
+compression was 4,200 interactions at depth 1,130.
 
 **The stall with 8 workers, explained** (same day). It was not slowness. The IVM divides
 the heap among workers when they start, about 1/(N+1) each: 455 MB apiece for 8 workers
@@ -72,14 +76,29 @@ on the 4 GiB default. Hashing 512,000 bytes has a heap high-water mark of about 
 of it in one worker; that worker ran out, panicked ("OOM"), and the dispatch thread waited
 for it for ever (0% CPU). With `-H 16G` the same run finishes in 513 ms; with 2 workers
 (1.3 GiB each) it finishes in 520 ms. A draft report is in
-`~/Code/english-ivy/outreach/draft-issue-worker-oom-hang/`.
+`~/Code/english-ivy/outreach/issues/worker-oom-hang-draft/`.
 
-**Our own problem, which that exposed.** `hash` needs about 1.2 KB of heap per input byte
-(597 MB for 512,000 bytes; about 75 KB per block). The likely reason: the block loop and
-the 64-round loop are driven by the byte list and the constant list, not by the state, so
-the IVM builds the graph for every block before the state reaches it. Memory then grows
-with the total work, not with the input. This is a hypothesis; a loop sequenced on the state
-would test it.
+**Our own problem, which that exposed, and its fix.** `hash` needed about 1.2 KB of heap
+per input byte (597 MB for 512,000 bytes). The block loop runs off the length of the byte
+list, which is known at once, so every block's 64 rounds were built before the state from
+the previous block existed. Memory grew with the total work.
+
+The fix is in `compress`: it tests a word of the incoming state (`h0 ^ h0 == 0`, always
+true) and builds the rounds inside the branch. A test on a value cannot be decided until
+the value exists, so each compression is built only when its state arrives.
+
+| 512,000 bytes | Before | After |
+|---|---|---|
+| Heap high-water, no workers | 597 MB | 73 MB |
+| With 8 workers, default heap | hangs (worker out of memory) | 835 ms |
+
+What is left is the byte list itself: a `List` of N bytes alone has the same high-water
+mark as hashing it (9.2 MB for 64,000 bytes, about 144 bytes of heap per byte). The cost of
+the gate is 38 interactions per compression. A chain of compressions driven by a counter
+(`bench/sha256_bench.vi`) never had the problem: 77 KB of heap at 100 blocks and at 1,000.
+
+The general point: on the IVM a call is built as soon as it is made, whether or not its
+inputs are ready. A long sequential computation has to be made to wait for its own data.
 
 ## Not done
 
@@ -91,7 +110,6 @@ would test it.
 - Edge cases of the field code beyond the one pseudo-random sequence (0, p − 1, and so on).
 - Poseidon2, and a Merkle tree.
 - SHA-256 over a tree or array of bytes instead of a `List`.
-- A `hash` whose memory does not grow with the input (see above).
 - A licence.
 
 ## Scope (Neal, 2026-11-21)
@@ -127,3 +145,4 @@ Out of scope here:
   specific to one consumer lives in separate repositories that depend on this one.
 - 2026-11-22: SHA-256 added with tests and measurements (above). Vine's own test runner is in use: `#[test]` functions run by `vine test`.
 - 2026-11-22: The 8-worker stall traced to the per-worker heap split and an unnoticed worker panic; heap appetite of `hash` noted.
+- 2026-11-22: `compress` now waits for its state; heap for 512,000 bytes fell from 597 MB to 73 MB. All checks rerun and passing.

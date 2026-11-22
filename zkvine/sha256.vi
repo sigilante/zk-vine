@@ -53,7 +53,21 @@ fn small_sigma1(x: N32) -> N32 {
 }
 
 /// The compression function: the state after absorbing one block.
-pub fn compress(State((h0, h1, h2, h3, h4, h5, h6, h7)), Block(w)) -> State {
+///
+/// The rounds are built only once the incoming state has a value. Without that,
+/// a chain of compressions is built in full before the first one runs, and memory
+/// grows with the length of the chain: see `rounds`.
+pub fn compress(state: State, block: Block) -> State {
+  let State((h0, _, _, _, _, _, _, _)) = state;
+  // A test on a word of the state cannot be decided until that word exists.
+  if h0 ^ h0 == 0 {
+    rounds(state, block)
+  } else {
+    state
+  }
+}
+
+fn rounds(State((h0, h1, h2, h3, h4, h5, h6, h7)), Block(w)) -> State {
   let (a, b, c, d, e, f, g, h) = (h0, h1, h2, h3, h4, h5, h6, h7);
   // `w` holds the sixteen most recent words of the message schedule; its first
   // word is the one the current round uses.
