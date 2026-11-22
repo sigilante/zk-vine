@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Reference for bench/ext4_check.vi: BabyBear[x] / (x^4 + 11), in plain integers.
+"""Reference for bench/ext4_check.vi, and with `chain COUNT true|false` for
+bench/ext4_bench.vi: BabyBear[x] / (x^4 + 11), in plain integers.
 
 The inverse here is a^(p^4 - 2), computed with the multiplication alone, so it shares
 nothing with the closed formula used in zkvine/ext4.vi."""
@@ -56,7 +57,18 @@ _e = order(P - 11)
 assert _e % 2 == 0 and ((P - 1) // _e) % 2 == 1 and P % 4 == 1
 
 
+def chain(count, invert):
+    """The line bench/ext4_bench.vi prints."""
+    step, acc = [3, 1000000007, 2013265920, 42], [5, 6, 7, 8]
+    for _ in range(count):
+        acc = add(inv(acc), step) if invert else mul(acc, step)
+    return " ".join(map(str, acc))
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "chain":
+        print(chain(int(sys.argv[2]), sys.argv[3] == "true"))
+        sys.exit()
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 200
     seed, acc = 123456789, [1, 0, 0, 0]
     for _ in range(count):

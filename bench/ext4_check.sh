@@ -1,7 +1,7 @@
 #!/bin/sh
 # Usage: bench/ext4_check.sh   (VINE=path/to/vine; default: vine on PATH)
-# Checks the degree-4 extension field against the Python reference, and prints the cost of
-# one multiplication and one inversion.
+# Checks the degree-4 extension field against the Python reference (a 200-step fold, and
+# chains of multiplications and of inversions), and prints the cost of each chain.
 set -eu
 VINE=${VINE:-vine}
 cd "$(dirname "$0")/.."
@@ -11,8 +11,9 @@ want=$(python3 ref/ext4_ref.py)
 echo "200-step fold ok"
 for invert in false true; do
   for n in 100 200; do
-    printf 'invert=%-5s count=%-3s ' "$invert" "$n"
-    "$VINE" run bench/ext4_bench.vi --lib zkvine --config count "$n" --config invert "$invert" --breadth-first --no-perf 2>&1 |
-      awk '/Total|Extrinsic|Depth|Breadth/ {printf "%s=%s ", $1, $2} END {print ""}'
+    out=$("$VINE" run bench/ext4_bench.vi --lib zkvine --config count "$n" --config invert "$invert" --breadth-first --no-perf 2>&1)
+    [ "$(printf '%s\n' "$out" | head -1)" = "$(python3 ref/ext4_ref.py chain "$n" "$invert")" ] || { echo "MISMATCH chain invert=$invert count=$n"; exit 1; }
+    printf 'invert=%-5s count=%-3s ok ' "$invert" "$n"
+    printf '%s\n' "$out" | awk '/Total|Extrinsic|Depth|Breadth/ {printf "%s=%s ", $1, $2} END {print ""}'
   done
 done

@@ -29,6 +29,9 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 ## Run
 
 Needs a `vine` binary built from VineLang/vine (tested at commit `cf0c325`) and Python 3.
+The scripts that use an extrinsic also need `runner/` built, which needs a checkout or
+symlink of that repository at `runner/vine` and the Rust toolchain it pins
+(`nightly-2025-11-11`): see `runner/README.md`.
 
 ```sh
 VINE=/path/to/vine bench/run.sh 8 12 16      # both NTTs, checked against ref/ntt_ref.py

@@ -71,7 +71,8 @@ pub fn inv(a: N32) -> N32 {
   pow(a, p - 2)
 }
 
-/// A primitive 2^log_n-th root of unity, in Montgomery form.
+/// A primitive 2^log_n-th root of unity, in Montgomery form, for log_n from 0 to 27.
+/// (The field has no root of higher two-power order; a larger log_n gives a wrong value.)
 pub fn root(log_n: N32) -> N32 {
   pow(to_mont(root_27), 1 << (27 - log_n))
 }

@@ -57,14 +57,14 @@ Cost, with `--breadth-first`, from the difference between 101 and 201 chained co
 | | Interactions | Of which extrinsic calls | Depth | Breadth |
 |---|---|---|---|---|
 | One compression | 4,238 | 2,511 | 1,080 | about 4 |
-| One 64-byte block through `hash` | 6,614 | 3,133 | 1,080 | about 6 |
+| One 64-byte block through `hash` | 6,616 | 3,133 | 1,080 | about 6 |
 
 - 60% of a compression is extrinsic calls: the 32-bit additions, rotations and logic.
-- Depth is about 18 per round. The rounds form a chain, so one hash is sequential; breadth
+- Depth is about 17 per round. The rounds form a chain, so one hash is sequential; breadth
   has to come from hashing many things at once.
 - Packing bytes into blocks from a `List` costs about 2,400 interactions per block on top of
   the compression.
-- One million bytes: 103,351,975 interactions, 1.8 s with no workers, heap high-water
+- One million bytes: 103,383,232 interactions, 1.8 s with no workers, heap high-water
   142 MB (one run).
 
 These figures are for the version that waits for its state (below). Before that change a
@@ -140,7 +140,8 @@ Checks, all passing:
   to the power p⁴ − 2, so it shares nothing with the closed formula in `ext4.vi`. It also
   checks that x⁴ + 11 is irreducible, by the criterion for binomials (Lidl and
   Niederreiter, Theorem 3.75).
-- Chains of 100 multiplications and of 100 inversions give the reference's values.
+- Chains of 100 and 200 multiplications, and of inversions, give the reference's values
+  (`bench/ext4_check.sh` compares them with `ref/ext4_ref.py chain`).
 
 | One operation | Interactions | Of which extrinsic calls | Depth |
 |---|---|---|---|
@@ -224,3 +225,4 @@ Out of scope here:
 - 2026-11-22: `runner/` added with the `zk:sha256:compress` extrinsic; `sha256_ext.vi`; checks passing.
 - 2026-11-22: `ext4.vi` added with tests, reference and measurements.
 - 2026-11-22: Poseidon2 added, in Vine and as an extrinsic, with tests and measurements.
+- 2026-11-22: Corrections from a documentation review (the Angel): comments on `root`, `permute` and `compress`; two figures; the extension-field chains are now compared with the reference by `bench/ext4_check.sh`; build needs in the README.

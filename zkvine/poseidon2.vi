@@ -12,7 +12,9 @@ pub const width: N32 = 24;
 pub const rate: N32 = 16;
 pub const output: N32 = 8;
 
-/// The permutation. `cells` must hold 24 elements.
+/// The permutation. `cells` must hold 24 elements, each below p. (The extrinsic in
+/// `runner/` reduces a larger word first; this code does not, so the two agree only on
+/// reduced input.)
 ///
 /// The rounds are built only once the first cell has a value, so that a chain of
 /// permutations is not built in full before the first one runs.
