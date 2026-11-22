@@ -49,7 +49,7 @@ fn extrinsics<'ivm>(input: Arc<Vec<u8>>) -> impl Register<Host<'ivm>> {
   let (for_len, for_byte, for_word) = (input.clone(), input.clone(), input);
   let byte_at = |data: &[u8], at: u64| data.get(at as usize).copied().unwrap_or(0) as u32;
   (
-    ExtFn("zk:input:len", move |_: u32| for_len.len().min(u32::MAX as usize) as u32),
+    ExtFn("zk:input:len", move |_: u32| for_len.len() as u32),
     ExtFn("zk:input:byte", move |at: u32| byte_at(&for_byte, at as u64)),
     ExtFn("zk:input:word", move |at: u32| {
       (0..4u64).fold(0u32, |word, i| word | byte_at(&for_word, at as u64 + i) << (8 * i))
@@ -113,6 +113,12 @@ fn main() {
     }),
     None => Vec::new(),
   });
+  // Offsets are 32-bit: bytes beyond 4 GiB could not be read, so a program could not tell
+  // that they were there. Refuse such a file.
+  if input.len() > u32::MAX as usize {
+    eprintln!("--input: the file is {} bytes; the limit is {}", input.len(), u32::MAX);
+    exit(2)
+  }
   let table = &mut Table::default();
   let nets = Parser::parse(table, &source)
     .and_then(|nets| nets.to_flat_nets())

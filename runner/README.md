@@ -27,7 +27,8 @@ runner/target/release/zkvine-run prog.iv --breadth-first
 
 Options: `--input FILE`, `--breadth-first` (`-d`), `--workers N` (`-w`), `--heap BYTES` (`-H`),
 `--no-stats`. The input extrinsics read `FILE` without an `IO` value and in no order, so a
-program can read different parts of it side by side; stdin stays a stream.
+program can read different parts of it side by side; stdin stays a stream. Offsets and the
+length are 32-bit, so the runner refuses an input file of 4 GiB or more (exit 2).
 The program's own arguments are not passed through yet.
 
 ## Extrinsics added
