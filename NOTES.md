@@ -66,9 +66,20 @@ Cost, with `--breadth-first`, from the difference between 101 and 201 chained co
   the compression.
 - One million bytes: 102,523,810 interactions, 2.3 s with no workers (one run).
 
-One unexplained observation: the same million-byte hash with `-w 8` had not finished after
-five minutes and was stopped. At 64,000 bytes, `-w 8` and `-w 2` finish in about 65 ms,
-against 105 ms with no workers. Seen once; not investigated.
+**The stall with 8 workers, explained** (same day). It was not slowness. The IVM divides
+the heap among workers when they start, about 1/(N+1) each: 455 MB apiece for 8 workers
+on the 4 GiB default. Hashing 512,000 bytes has a heap high-water mark of about 597 MB, most
+of it in one worker; that worker ran out, panicked ("OOM"), and the dispatch thread waited
+for it for ever (0% CPU). With `-H 16G` the same run finishes in 513 ms; with 2 workers
+(1.3 GiB each) it finishes in 520 ms. A draft report is in
+`~/Code/english-ivy/outreach/draft-issue-worker-oom-hang/`.
+
+**Our own problem, which that exposed.** `hash` needs about 1.2 KB of heap per input byte
+(597 MB for 512,000 bytes; about 75 KB per block). The likely reason: the block loop and
+the 64-round loop are driven by the byte list and the constant list, not by the state, so
+the IVM builds the graph for every block before the state reaches it. Memory then grows
+with the total work, not with the input. This is a hypothesis; a loop sequenced on the state
+would test it.
 
 ## Not done
 
@@ -80,6 +91,7 @@ against 105 ms with no workers. Seen once; not investigated.
 - Edge cases of the field code beyond the one pseudo-random sequence (0, p − 1, and so on).
 - Poseidon2, and a Merkle tree.
 - SHA-256 over a tree or array of bytes instead of a `List`.
+- A `hash` whose memory does not grow with the input (see above).
 - A licence.
 
 ## Scope (Neal, 2026-11-21)
@@ -114,3 +126,4 @@ Out of scope here:
   hashes, Merkle and FRI checking), written and tested from public sources. Work that is
   specific to one consumer lives in separate repositories that depend on this one.
 - 2026-11-22: SHA-256 added with tests and measurements (above). Vine's own test runner is in use: `#[test]` functions run by `vine test`.
+- 2026-11-22: The 8-worker stall traced to the per-worker heap split and an unnoticed worker panic; heap appetite of `hash` noted.
