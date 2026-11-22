@@ -175,6 +175,16 @@ Checks, all passing:
 A permutation in Vine is about 1,350 field multiplications on lists of 24. Like `compress`,
 `permute` waits for its input before building its rounds.
 
+## Random-access input, 2026-11-22
+
+`zkvine/input.vi` and three extrinsics in `runner/` (`zk:input:len`, `byte`, `word`) read the
+file given to the runner with `--input`. `bench/input_check.sh` compares them with Python on
+a 1,003-byte file and with no file.
+
+Why: input through `IO` is a chain. Reading 223 KB from stdin a byte at a time has depth
+2.9 million (about 13 per byte), whatever is done with it afterwards. Reads through these
+extrinsics do not wait on one another.
+
 ## Not done
 
 - The inverse transform, and a round-trip test.
@@ -226,3 +236,4 @@ Out of scope here:
 - 2026-11-22: `ext4.vi` added with tests, reference and measurements.
 - 2026-11-22: Poseidon2 added, in Vine and as an extrinsic, with tests and measurements.
 - 2026-11-22: Corrections from a documentation review (the Angel): comments on `root`, `permute` and `compress`; two figures; the extension-field chains are now compared with the reference by `bench/ext4_check.sh`; build needs in the README.
+- 2026-11-22: Input extrinsics added to the runner, with `input.vi`.

@@ -1,13 +1,14 @@
 //! Runs an Ivy program (`vine build` output) on the IVM, with zkvine's extrinsics added to
 //! the standard ones.
 //!
-//!     zkvine-run PROGRAM.iv [--breadth-first] [--workers N] [--heap BYTES] [--no-stats]
+//!     zkvine-run PROGRAM.iv [--input FILE] [--breadth-first] [--workers N] [--heap BYTES]
+//!                [--no-stats]
 
 mod poseidon2;
 mod poseidon2_constants;
 mod sha256;
 
-use std::{env, fs, io, process::exit};
+use std::{env, fs, io, process::exit, sync::Arc};
 
 use ivm::{
   host::{
@@ -38,8 +39,21 @@ fn words<'ivm, const N: usize>(
 /// and 8 outputs (the new state).
 ///
 /// `zk:poseidon2:permute`: 24 inputs and 24 outputs, BabyBear elements in Montgomery form.
-fn extrinsics<'ivm>() -> impl Register<Host<'ivm>> {
+///
+/// `zk:input:len`, `zk:input:byte`, `zk:input:word`: random access to the file given by
+/// `--input` (empty without it). Each takes one `N32`: ignored by `len`; a byte offset for
+/// the others. `byte` returns the byte there, `word` the 32-bit little-endian word starting
+/// there; bytes past the end read as zero. They have no effect and need no `IO` value, so
+/// any number of them can run at once.
+fn extrinsics<'ivm>(input: Arc<Vec<u8>>) -> impl Register<Host<'ivm>> {
+  let (for_len, for_byte, for_word) = (input.clone(), input.clone(), input);
+  let byte_at = |data: &[u8], at: u64| data.get(at as usize).copied().unwrap_or(0) as u32;
   (
+    ExtFn("zk:input:len", move |_: u32| for_len.len().min(u32::MAX as usize) as u32),
+    ExtFn("zk:input:byte", move |at: u32| byte_at(&for_byte, at as u64)),
+    ExtFn("zk:input:word", move |at: u32| {
+      (0..4u64).fold(0u32, |word, i| word | byte_at(&for_word, at as u64 + i) << (8 * i))
+    }),
     ExtFn("zk:sha256:compress", |host: &mut Host<'ivm>, _: &mut Table| {
       let n32 = host.register_ext_ty::<u32>();
       move |rt: &mut Runtime<'ivm, '_>, inputs: [ExtVal<'ivm>; 24], outputs: [Wire<'ivm>; 8]| {
@@ -64,18 +78,22 @@ fn extrinsics<'ivm>() -> impl Register<Host<'ivm>> {
 }
 
 fn usage() -> ! {
-  eprintln!("usage: zkvine-run PROGRAM.iv [--breadth-first] [--workers N] [--heap BYTES] [--no-stats]");
+  eprintln!(
+    "usage: zkvine-run PROGRAM.iv [--input FILE] [--breadth-first] [--workers N] [--heap BYTES] [--no-stats]"
+  );
   exit(2)
 }
 
 fn main() {
   let mut path = None;
+  let mut input_path: Option<String> = None;
   let (mut breadth_first, mut workers, mut heap_bytes, mut stats) = (false, 0usize, None, true);
   let mut args = env::args().skip(1);
   while let Some(arg) = args.next() {
     match arg.as_str() {
       "--breadth-first" | "-d" => breadth_first = true,
       "--no-stats" => stats = false,
+      "--input" => input_path = Some(args.next().unwrap_or_else(|| usage())),
       "--workers" | "-w" => workers = args.next().and_then(|n| n.parse().ok()).unwrap_or_else(|| usage()),
       "--heap" | "-H" => heap_bytes = Some(args.next().and_then(|n| n.parse().ok()).unwrap_or_else(|| usage())),
       _ if arg.starts_with('-') || path.is_some() => usage(),
@@ -87,6 +105,13 @@ fn main() {
   let source = fs::read_to_string(&path).unwrap_or_else(|err| {
     eprintln!("{path}: {err}");
     exit(2)
+  });
+  let input = Arc::new(match input_path {
+    Some(input_path) => fs::read(&input_path).unwrap_or_else(|err| {
+      eprintln!("{input_path}: {err}");
+      exit(2)
+    }),
+    None => Vec::new(),
   });
   let table = &mut Table::default();
   let nets = Parser::parse(table, &source)
@@ -103,7 +128,7 @@ fn main() {
   };
   let mut ivm = IVM::new();
   let mut host = Host::new(&mut ivm);
-  let all = (common::all(&program_args, io::stdin, io::stdout), extrinsics());
+  let all = (common::all(&program_args, io::stdin, io::stdout), extrinsics(input));
   let runner = Runner::new(&mut heap, &mut host, all, table, &nets);
   let (run_stats, flags) = runner.normalize(breadth_first, workers, ());
 

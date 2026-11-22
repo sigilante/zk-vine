@@ -1,0 +1,18 @@
+
+use #zkvine::input;
+
+/// Prints the input's length, the wrapping sum of its bytes, the wrapping sum of its
+/// 32-bit words at offsets 0, 4, 8, ..., and the word and byte just past the end.
+/// `bench/input_check.sh` compares the line with Python.
+pub fn main(&io: &IO) {
+  let len = input::len();
+  let byte_sum = 0;
+  for b in input::bytes(0, len) {
+    byte_sum += b;
+  }
+  let word_sum = 0;
+  for w in input::words(0, (len + 3) / 4) {
+    word_sum += w;
+  }
+  io.println("{len} {byte_sum} {word_sum} {input::word(len)} {input::byte(len)}");
+}

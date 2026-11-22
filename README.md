@@ -18,6 +18,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/tree_ntt.vi` | The same transform on a perfect binary tree |
 | `zkvine/sha256.vi` | SHA-256 (FIPS 180-4): the compression function and the hash of a byte list |
 | `zkvine/sha256_ext.vi` | SHA-256 with the compression function as an extrinsic |
+| `zkvine/input.vi` | Random access to the runner's input file, through extrinsics |
 | `zkvine/poseidon2.vi`, `poseidon2_ext.vi` | Poseidon2 over BabyBear (width 24), and the same with the permutation as an extrinsic |
 | `tools/gen_poseidon2.py` | Writes the Poseidon2 constants from the published `risc0-zkp` crate |
 | `runner/` | `zkvine-run`: the IVM with this repository's extrinsics added (Rust) |

@@ -25,7 +25,9 @@ vine build bench/sha256_ext_bench.vi --lib zkvine > prog.iv
 runner/target/release/zkvine-run prog.iv --breadth-first
 ```
 
-Options: `--breadth-first` (`-d`), `--workers N` (`-w`), `--heap BYTES` (`-H`), `--no-stats`.
+Options: `--input FILE`, `--breadth-first` (`-d`), `--workers N` (`-w`), `--heap BYTES` (`-H`),
+`--no-stats`. The input extrinsics read `FILE` without an `IO` value and in no order, so a
+program can read different parts of it side by side; stdin stays a stream.
 The program's own arguments are not passed through yet.
 
 ## Extrinsics added
@@ -34,6 +36,9 @@ The program's own arguments are not passed through yet.
 |---|---|---|---|
 | `zk:sha256:compress` | 24 `N32`: the 8 state words, then the 16 block words | 8 `N32` | the SHA-256 compression function |
 | `zk:poseidon2:permute` | 24 `N32`: BabyBear elements in Montgomery form | 24 `N32` | the Poseidon2 permutation (width 24) |
+| `zk:input:len` | 1 `N32`, ignored | 1 `N32` | the length in bytes of the file given by `--input` (0 without it) |
+| `zk:input:byte` | 1 `N32`: a byte offset | 1 `N32` | the byte there; 0 past the end |
+| `zk:input:word` | 1 `N32`: a byte offset | 1 `N32` | the little-endian 32-bit word there; bytes past the end are 0 |
 
 From Vine it is called through inline Ivy (`zkvine/sha256_ext.vi`):
 `vi:ext#24[zk:sha256:compress](... ^0 ... ^7)`. An input that is not an `N32` makes the call

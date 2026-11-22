@@ -1,0 +1,41 @@
+
+/// Random access to the runner's input file.
+///
+/// Programs that use this module need a runner that provides the extrinsics
+/// `zk:input:len`, `zk:input:byte` and `zk:input:word` (`runner/` in this repository, with
+/// `--input FILE`). Reads have no effect and need no `IO` value, so they do not have to
+/// happen in any order: any number can run at once.
+
+/// The length of the input in bytes.
+pub fn len() -> N32 {
+  let ignored = 0;
+  safe $ivy { ${ignored} = vi:ext#1[zk:input:len](^) }
+}
+
+/// The byte at offset `at`; zero past the end.
+pub fn byte(at: N32) -> N32 {
+  safe $ivy { ${at} = vi:ext#1[zk:input:byte](^) }
+}
+
+/// The 32-bit little-endian word starting at byte offset `at`; bytes past the end are zero.
+pub fn word(at: N32) -> N32 {
+  safe $ivy { ${at} = vi:ext#1[zk:input:word](^) }
+}
+
+/// The `count` words starting at byte offset `at`.
+pub fn words(at: N32, count: N32) -> List[N32] {
+  let out = [];
+  for i in 0..count {
+    out.push_back(word(at + 4 * i));
+  }
+  out
+}
+
+/// The `count` bytes starting at offset `at`.
+pub fn bytes(at: N32, count: N32) -> List[N32] {
+  let out = [];
+  for i in 0..count {
+    out.push_back(byte(at + i));
+  }
+  out
+}

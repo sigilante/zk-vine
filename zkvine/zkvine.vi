@@ -9,3 +9,4 @@ pub mod ext4;
 pub mod poseidon2_constants;
 pub mod poseidon2;
 pub mod poseidon2_ext;
+pub mod input;

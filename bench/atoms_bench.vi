@@ -1,0 +1,41 @@
+
+use #zkvine::babybear as bb;
+use #zkvine::ext4::Ext4;
+
+#[configurable]
+const count: N32 = 1000;
+
+#[configurable]
+const op: String = "n32_add";
+
+/// A chain of `count` applications of one small operation, for measuring what the
+/// operation costs: run at two counts and divide the difference. `op` is one of the names
+/// in `step` below. `bench/atoms.sh` prints the table.
+pub fn main(&io: &IO) {
+  let x = 123456789;
+  let e = Ext4::from_plain(5, 6, 7, 8);
+  let list = [1, 2, 3, 4];
+  for _ in 0..count {
+    when {
+      op == "empty" {}
+      op == "n32_add" { x = x + 7; }
+      op == "n32_mul" { x = x * 7; }
+      op == "call" { x = identity(x); }
+      op == "branch" { x = if x & 1 == 0 { x + 1 } else { x + 3 }; }
+      op == "bb_add" { x = bb::add(x, 7); }
+      op == "bb_sub" { x = bb::sub(x, 7); }
+      op == "bb_mul" { x = bb::mul(x, 268435454); }
+      op == "ext_add" { e = e.add(e); }
+      op == "ext_mul" { e = e.mul(e); }
+      op == "fork" { x = x + x; }
+      op == "list_rotate" { list.push_back(list.pop_front().or_use(0)); }
+      _ {}
+    }
+  }
+  let (a0, _, _, _) = e.plain();
+  io.println("{x} {a0} {list.len()}");
+}
+
+fn identity(x: N32) -> N32 {
+  x
+}
