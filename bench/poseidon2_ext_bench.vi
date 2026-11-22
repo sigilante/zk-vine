@@ -1,0 +1,23 @@
+
+use #zkvine::{babybear, poseidon2_ext};
+
+#[configurable]
+const count: N32 = 1;
+
+/// As `poseidon2_bench.vi`, with the permutation as an extrinsic.
+/// Needs `runner/`: see `bench/poseidon2_check.sh`.
+pub fn main(&io: &IO) {
+  let cells = [];
+  for i in 0..24 {
+    cells.push_back(babybear::to_mont(i));
+  }
+  for _ in 0..count {
+    cells = poseidon2_ext::permute(cells);
+  }
+  let digest = poseidon2_ext::hash(cells);
+  io.println("cells {show(cells)}; digest {show(digest)}");
+}
+
+fn show(elems: List[N32]) -> String {
+  elems.map(fn* (x: N32) { babybear::from_mont(x) }).join(" ")
+}

@@ -1,0 +1,126 @@
+
+/// Poseidon2 over BabyBear: the permutation on 24 field elements (8 full rounds, 21
+/// partial rounds, S-box x^7) and the sponge built on it (rate 16, output 8), with the
+/// parameters in `poseidon2_constants`.
+///
+/// Elements are in Montgomery form, as in `babybear`.
+
+use #zkvine::babybear as bb;
+use #zkvine::poseidon2_constants as constants;
+
+pub const width: N32 = 24;
+pub const rate: N32 = 16;
+pub const output: N32 = 8;
+
+/// The permutation. `cells` must hold 24 elements.
+///
+/// The rounds are built only once the first cell has a value, so that a chain of
+/// permutations is not built in full before the first one runs.
+pub fn permute(cells: List[N32]) -> List[N32] {
+  let first = cells.get(0).or_use(0);
+  if first ^ first == 0 {
+    rounds(cells)
+  } else {
+    cells
+  }
+}
+
+fn rounds(cells: List[N32]) -> List[N32] {
+  cells = external(cells);
+  let first = constants::first_full;
+  for _ in 0..4 {
+    cells = full_round(cells, &first);
+  }
+  for constant in constants::partial {
+    cells = partial_round(cells, constant);
+  }
+  let last = constants::last_full;
+  for _ in 0..4 {
+    cells = full_round(cells, &last);
+  }
+  cells
+}
+
+fn sbox(x: N32) -> N32 {
+  let x2 = bb::mul(x, x);
+  let x4 = bb::mul(x2, x2);
+  bb::mul(bb::mul(x4, x2), x)
+}
+
+fn full_round(cells: List[N32], &constants: &List[N32]) -> List[N32] {
+  let out = [];
+  for cell in cells {
+    out.push_back(sbox(bb::add(cell, constants.pop_front().or_use(0))));
+  }
+  external(out)
+}
+
+fn partial_round(cells: List[N32], constant: N32) -> List[N32] {
+  let head = sbox(bb::add(cells.pop_front().or_use(0), constant));
+  cells.push_front(head);
+  let sum = 0;
+  for &cell in &cells {
+    sum = bb::add(sum, cell);
+  }
+  let diagonal = constants::diagonal;
+  let out = [];
+  for cell in cells {
+    out.push_back(bb::add(sum, bb::mul(diagonal.pop_front().or_use(0), cell)));
+  }
+  out
+}
+
+/// The external matrix: a 4-by-4 block on each group of four cells, then each cell
+/// gains the sum of the cells in its position across the groups.
+fn external(cells: List[N32]) -> List[N32] {
+  let blocks = [];
+  let (s0, s1, s2, s3) = (0, 0, 0, 0);
+  while cells.len() != 0 {
+    let x0 = cells.pop_front().or_use(0);
+    let x1 = cells.pop_front().or_use(0);
+    let x2 = cells.pop_front().or_use(0);
+    let x3 = cells.pop_front().or_use(0);
+    let t0 = bb::add(x0, x1);
+    let t1 = bb::add(x2, x3);
+    let t2 = bb::add(bb::add(x1, x1), t1);
+    let t3 = bb::add(bb::add(x3, x3), t0);
+    let t4 = bb::add(double(double(t1)), t3);
+    let t5 = bb::add(double(double(t0)), t2);
+    let (y0, y1, y2, y3) = (bb::add(t3, t5), t5, bb::add(t2, t4), t4);
+    (s0, s1, s2, s3) = (bb::add(s0, y0), bb::add(s1, y1), bb::add(s2, y2), bb::add(s3, y3));
+    blocks.push_back((y0, y1, y2, y3));
+  }
+  let out = [];
+  for (y0, y1, y2, y3) in blocks {
+    out ++= [bb::add(y0, s0), bb::add(y1, s1), bb::add(y2, s2), bb::add(y3, s3)];
+  }
+  out
+}
+
+fn double(x: N32) -> N32 {
+  bb::add(x, x)
+}
+
+/// The sponge without padding: each 16 elements overwrite the rate and are followed by a
+/// permutation; a final partial group is filled with zeros. The digest is the first 8
+/// cells. An empty input is one permutation of the zero state.
+pub fn hash(elems: List[N32]) -> List[N32] {
+  hash_with(elems, fn* (cells: List[N32]) { permute(cells) })
+}
+
+/// The sponge, using the given permutation.
+pub fn hash_with[F*; fn F(List[N32]) -> List[N32]](elems: List[N32], permutation: F) -> List[N32] {
+  let cells = List::new(width, 0);
+  let first = true;
+  while first or elems.len() != 0 {
+    first = false;
+    let (_, capacity) = cells.split_at(rate);
+    let block = [];
+    for _ in 0..rate {
+      block.push_back(elems.pop_front().or_use(0));
+    }
+    cells = permutation(block ++ capacity);
+  }
+  let (digest, _) = cells.split_at(output);
+  digest
+}

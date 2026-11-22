@@ -13,7 +13,7 @@ here. Tested at commit `cf0c325`.
 cd runner
 git clone https://github.com/VineLang/vine vine && git -C vine checkout cf0c325   # or a symlink
 cargo build -r
-cargo test -r        # the Rust compression function against the FIPS 180-4 examples
+cargo test -r        # SHA-256 against the FIPS 180-4 examples; Poseidon2 against its published vector
 ```
 
 ## Use
@@ -33,6 +33,7 @@ The program's own arguments are not passed through yet.
 | Name | In | Out | Meaning |
 |---|---|---|---|
 | `zk:sha256:compress` | 24 `N32`: the 8 state words, then the 16 block words | 8 `N32` | the SHA-256 compression function |
+| `zk:poseidon2:permute` | 24 `N32`: BabyBear elements in Montgomery form | 24 `N32` | the Poseidon2 permutation (width 24) |
 
 From Vine it is called through inline Ivy (`zkvine/sha256_ext.vi`):
 `vi:ext#24[zk:sha256:compress](... ^0 ... ^7)`. An input that is not an `N32` makes the call

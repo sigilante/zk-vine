@@ -3,6 +3,8 @@
 //!
 //!     zkvine-run PROGRAM.iv [--breadth-first] [--workers N] [--heap BYTES] [--no-stats]
 
+mod poseidon2;
+mod poseidon2_constants;
 mod sha256;
 
 use std::{env, fs, io, process::exit};
@@ -18,29 +20,47 @@ use ivm::{
 use ivy::{name::Table, text::parser::Parser};
 use vine_util::register::Register;
 
-/// The extrinsics this runner adds.
+/// Reads `N32` values out of extrinsic inputs; `None` if any is of another type.
+fn words<'ivm, const N: usize>(
+  n32: ivm::runtime::ext::ExtTy<'ivm, u32>,
+  inputs: [ExtVal<'ivm>; N],
+) -> Option<[u32; N]> {
+  let mut out = [0u32; N];
+  for (word, input) in out.iter_mut().zip(inputs) {
+    *word = n32.unwrap_static(input)?;
+  }
+  Some(out)
+}
+
+/// The extrinsics this runner adds. An input that is not an `N32` makes the call an error.
 ///
-/// `zk:sha256:compress`: 24 `N32` inputs (the eight state words, then the sixteen block
-/// words) and 8 `N32` outputs (the new state). Any input that is not an `N32` makes the
-/// call an error.
+/// `zk:sha256:compress`: 24 inputs (the eight state words, then the sixteen block words)
+/// and 8 outputs (the new state).
+///
+/// `zk:poseidon2:permute`: 24 inputs and 24 outputs, BabyBear elements in Montgomery form.
 fn extrinsics<'ivm>() -> impl Register<Host<'ivm>> {
-  ExtFn("zk:sha256:compress", |host: &mut Host<'ivm>, _: &mut Table| {
-    let n32 = host.register_ext_ty::<u32>();
-    move |rt: &mut Runtime<'ivm, '_>, inputs: [ExtVal<'ivm>; 24], outputs: [Wire<'ivm>; 8]| {
-      let mut words = [0u32; 24];
-      for (word, input) in words.iter_mut().zip(inputs) {
-        match n32.unwrap_static(input) {
-          Some(value) => *word = value,
-          None => return error(rt, outputs),
+  (
+    ExtFn("zk:sha256:compress", |host: &mut Host<'ivm>, _: &mut Table| {
+      let n32 = host.register_ext_ty::<u32>();
+      move |rt: &mut Runtime<'ivm, '_>, inputs: [ExtVal<'ivm>; 24], outputs: [Wire<'ivm>; 8]| {
+        let Some(words) = words(n32, inputs) else { return error(rt, outputs) };
+        let state: [u32; 8] = words[..8].try_into().unwrap();
+        let block: [u32; 16] = words[8..].try_into().unwrap();
+        for (wire, word) in outputs.into_iter().zip(sha256::compress(state, block)) {
+          rt.link_wire(wire, Port::new_ext_val(n32.wrap_static(word)));
         }
       }
-      let state: [u32; 8] = words[..8].try_into().unwrap();
-      let block: [u32; 16] = words[8..].try_into().unwrap();
-      for (wire, word) in outputs.into_iter().zip(sha256::compress(state, block)) {
-        rt.link_wire(wire, Port::new_ext_val(n32.wrap_static(word)));
+    }),
+    ExtFn("zk:poseidon2:permute", |host: &mut Host<'ivm>, _: &mut Table| {
+      let n32 = host.register_ext_ty::<u32>();
+      move |rt: &mut Runtime<'ivm, '_>, inputs: [ExtVal<'ivm>; 24], outputs: [Wire<'ivm>; 24]| {
+        let Some(words) = words(n32, inputs) else { return error(rt, outputs) };
+        for (wire, word) in outputs.into_iter().zip(poseidon2::permute_montgomery(words)) {
+          rt.link_wire(wire, Port::new_ext_val(n32.wrap_static(word)));
+        }
       }
-    }
-  })
+    }),
+  )
 }
 
 fn usage() -> ! {

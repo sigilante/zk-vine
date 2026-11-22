@@ -1,0 +1,23 @@
+
+use #zkvine::{babybear, poseidon2};
+
+#[configurable]
+const count: N32 = 1;
+
+/// Applies the Poseidon2 permutation `count` times to the cells 0, 1, ..., 23, then hashes
+/// the result with the sponge, and prints both. `ref/poseidon2_ref.py` prints the same line.
+pub fn main(&io: &IO) {
+  let cells = [];
+  for i in 0..24 {
+    cells.push_back(babybear::to_mont(i));
+  }
+  for _ in 0..count {
+    cells = poseidon2::permute(cells);
+  }
+  let digest = poseidon2::hash(cells);
+  io.println("cells {show(cells)}; digest {show(digest)}");
+}
+
+fn show(elems: List[N32]) -> String {
+  elems.map(fn* (x: N32) { babybear::from_mont(x) }).join(" ")
+}

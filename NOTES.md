@@ -149,6 +149,31 @@ Checks, all passing:
 
 The inversion's depth is the base-field inverse, a 31-bit exponentiation done step by step.
 
+## Poseidon2, 2026-11-22
+
+`zkvine/poseidon2.vi`: Poseidon2 over BabyBear, width 24, 8 full and 21 partial rounds,
+S-box x⁷, and the sponge on it (rate 16, output 8, no padding). The parameters are those of
+RISC Zero's Poseidon2 (their published `risc0-zkp` crate, Apache-2.0); `tools/gen_poseidon2.py`
+reads the constants from the crate and writes them for the Vine code, the Rust runner and
+the Python reference. `zkvine/poseidon2_ext.vi` is the same with the permutation as the
+extrinsic `zk:poseidon2:permute` (24 in, 24 out) in `runner/`.
+
+Checks, all passing:
+
+- `vine test tests/poseidon2_test.vi --lib zkvine`: the two vectors published with the
+  parameters (one permutation; the hash of 32 elements).
+- `bench/poseidon2_check.sh`: chains of 1, 2, 11 and 21 permutations followed by a hash,
+  in Vine and through the extrinsic, agree with `ref/poseidon2_ref.py`.
+- `cargo test` in `runner/`: the published permutation vector, on the Rust implementation.
+
+| One permutation | Interactions | Of which extrinsic calls | Depth |
+|---|---|---|---|
+| In Vine | 87,193 | 30,330 | 12,524 |
+| As an extrinsic | 461 | 149 | 73 |
+
+A permutation in Vine is about 1,350 field multiplications on lists of 24. Like `compress`,
+`permute` waits for its input before building its rounds.
+
 ## Not done
 
 - The inverse transform, and a round-trip test.
@@ -158,7 +183,7 @@ The inversion's depth is the base-field inverse, a 31-bit exponentiation done st
   `field_mul` extrinsic.
 - Edge cases of the base-field code beyond the one pseudo-random sequence (0, p − 1, and so on).
 - A faster base-field inverse than exponentiation.
-- Poseidon2, and a Merkle tree.
+- A Merkle tree.
 - SHA-256 over a tree or array of bytes instead of a `List`.
 - A licence.
 
@@ -198,3 +223,4 @@ Out of scope here:
 - 2026-11-22: `compress` now waits for its state; heap for 512,000 bytes fell from 597 MB to 73 MB. All checks rerun and passing.
 - 2026-11-22: `runner/` added with the `zk:sha256:compress` extrinsic; `sha256_ext.vi`; checks passing.
 - 2026-11-22: `ext4.vi` added with tests, reference and measurements.
+- 2026-11-22: Poseidon2 added, in Vine and as an extrinsic, with tests and measurements.

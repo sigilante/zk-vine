@@ -1,0 +1,45 @@
+
+use #zkvine::{babybear, poseidon2};
+
+// The two test vectors published with the parameters (risc0-zkp 3.0.6,
+// core/hash/poseidon2/mod.rs: `poseidon2_test_vectors`, `hash_elem_slice_compare_golden`).
+
+fn plain(elems: List[N32]) -> List[N32] {
+  elems.map(fn* (x: N32) { babybear::from_mont(x) })
+}
+
+fn mont(elems: List[N32]) -> List[N32] {
+  elems.map(fn* (x: N32) { babybear::to_mont(x) })
+}
+
+fn expect(name: String, got: List[N32], want: List[N32]) {
+  assert got == want else {
+    debug::error("{name}: got {got.join(" ")}, expected {want.join(" ")}")
+  }
+}
+
+#[test]
+pub fn permutation_vector(&_io: &IO) {
+  let input = [];
+  for i in 0..24 {
+    input.push_back(i);
+  }
+  expect("permutation", plain(poseidon2::permute(mont(input))), [
+    0x2ed3e23d, 0x12921fb0, 0x0e659e79, 0x61d81dc9, 0x32bae33b, 0x62486ae3, 0x1e681b60, 0x24b91325,
+    0x2a2ef5b9, 0x50e8593e, 0x5bc818ec, 0x10691997, 0x35a14520, 0x2ba6a3c5, 0x279d47ec, 0x55014e81,
+    0x5953a67f, 0x2f403111, 0x6b8828ff, 0x1801301f, 0x2749207a, 0x3dc9cf21, 0x3c985ba2, 0x57a99864,
+  ]);
+}
+
+#[test]
+pub fn hash_vector(&_io: &IO) {
+  let input = [
+    943718400, 1887436800, 2013125296, 1761607679, 692060158, 1761607634, 566231037, 1509949437,
+    440401916, 1384120316, 314572795, 1258291195, 188743674, 1132462074, 62914553, 1006632953,
+    1950351353, 880803832, 1824522232, 754974711, 1698693111, 629145590, 1572863990, 503316469,
+    1447034869, 377487348, 1321205748, 251658227, 1195376627, 125829106, 1069547506, 2013265906,
+  ];
+  expect("hash of 32", plain(poseidon2::hash(mont(input))), [
+    0x722baada, 0x5b352fed, 0x3684017b, 0x540d4a7b, 0x44ffd422, 0x48615f97, 0x1a496f45, 0x203ca999,
+  ]);
+}
