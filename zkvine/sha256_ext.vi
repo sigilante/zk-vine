@@ -1,0 +1,29 @@
+
+/// SHA-256 with the compression function as an extrinsic.
+///
+/// Programs that use this module need a runner that provides the extrinsic
+/// `zk:sha256:compress` (24 words in: the state, then the block; 8 words out).
+/// `runner/` in this repository is one. Under the plain `vine run` they fail to load.
+
+use #zkvine::sha256::{Block, State};
+
+/// The compression function: the state after absorbing one block.
+pub fn compress(
+  State((h0, h1, h2, h3, h4, h5, h6, h7)),
+  Block((w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15)),
+) -> State {
+  let words: (N32, N32, N32, N32, N32, N32, N32, N32) = safe $ivy {
+    ${h0} = vi:ext#24[zk:sha256:compress](
+      ${h1} ${h2} ${h3} ${h4} ${h5} ${h6} ${h7}
+      ${w0} ${w1} ${w2} ${w3} ${w4} ${w5} ${w6} ${w7}
+      ${w8} ${w9} ${w10} ${w11} ${w12} ${w13} ${w14} ${w15}
+      ^0 ^1 ^2 ^3 ^4 ^5 ^6 ^7
+    )
+  };
+  State(words)
+}
+
+/// The digest of a message given as bytes.
+pub fn hash(bytes: List[N32]) -> State {
+  #zkvine::sha256::hash_with(bytes, fn* (state: State, block: Block) { compress(state, block) })
+}

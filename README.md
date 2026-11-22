@@ -15,6 +15,8 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/ntt.vi` | Radix-2 NTT over BabyBear on a `List[N32]` |
 | `zkvine/tree_ntt.vi` | The same transform on a perfect binary tree |
 | `zkvine/sha256.vi` | SHA-256 (FIPS 180-4): the compression function and the hash of a byte list |
+| `zkvine/sha256_ext.vi` | SHA-256 with the compression function as an extrinsic |
+| `runner/` | `zkvine-run`: the IVM with this repository's extrinsics added (Rust) |
 | `tests/` | Tests run by `vine test` |
 | `bench/` | Benchmark programs and `run.sh` |
 | `ref/` | Python references that print the same lines |
@@ -29,6 +31,7 @@ VINE=/path/to/vine bench/run.sh 8 12 16      # both NTTs, checked against ref/nt
 vine run bench/field_check.vi --lib zkvine   # compare with: python3 ref/field_ref.py
 vine test tests/sha256_test.vi --lib zkvine  # the FIPS 180-4 vectors
 VINE=/path/to/vine bench/sha256_check.sh     # 131 lengths against hashlib, and the cost table
+VINE=/path/to/vine bench/sha256_ext_check.sh # the same through the extrinsic (build runner/ first)
 ```
 
 ## Result so far

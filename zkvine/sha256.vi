@@ -84,6 +84,11 @@ fn rounds(State((h0, h1, h2, h3, h4, h5, h6, h7)), Block(w)) -> State {
 
 /// The digest of a message given as bytes.
 pub fn hash(bytes: List[N32]) -> State {
+  hash_with(bytes, fn* (state: State, block: Block) { compress(state, block) })
+}
+
+/// The digest of a message, using the given compression function.
+pub fn hash_with[F*; fn F(State, Block) -> State](bytes: List[N32], compress: F) -> State {
   let len = bytes.len();
   // Padding (FIPS 180-4, section 5.1.1): a one bit, zeros, then the length in
   // bits as a 64-bit big-endian number, to a multiple of 64 bytes.

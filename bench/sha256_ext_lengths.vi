@@ -1,0 +1,16 @@
+
+use #zkvine::sha256_ext;
+
+#[configurable]
+const max_len: N32 = 130;
+
+/// As `sha256_lengths.vi`, with the compression function as an extrinsic.
+pub fn main(&io: &IO) {
+  for n in 0..=max_len {
+    let bytes = [];
+    for i in 0..n {
+      bytes.push_back((7 * i + n) & 255);
+    }
+    io.println("{n} {sha256_ext::hash(bytes).hex()}");
+  }
+}

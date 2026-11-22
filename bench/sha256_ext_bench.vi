@@ -1,0 +1,18 @@
+
+use #zkvine::{sha256, sha256_ext};
+
+#[configurable]
+const blocks: N32 = 1;
+
+/// As `sha256_bench.vi`, with the compression function as an extrinsic.
+/// Needs `runner/`: see `bench/sha256_ext_check.sh`.
+pub fn main(&io: &IO) {
+  let block = sha256::Block((
+    0x61626380, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x18,
+  ));
+  let state = sha256::initial;
+  for _ in 0..blocks {
+    state = sha256_ext::compress(state, block);
+  }
+  io.println(state.hex());
+}

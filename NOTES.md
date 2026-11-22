@@ -100,6 +100,30 @@ the gate is 38 interactions per compression. A chain of compressions driven by a
 The general point: on the IVM a call is built as soon as it is made, whether or not its
 inputs are ready. A long sequential computation has to be made to wait for its own data.
 
+## SHA-256 compression as an extrinsic, 2026-11-22
+
+`runner/` is a small Rust binary: the IVM with the standard extrinsics plus
+`zk:sha256:compress` (24 words in, 8 out). `zkvine/sha256_ext.vi` calls it. The Vine
+compression function in `sha256.vi` is the reference it is checked against.
+
+Checks (`bench/sha256_ext_check.sh`), all passing: every length from 0 to 130 bytes agrees
+with hashlib through the extrinsic; the chained compression agrees at 1, 2, 101 and 201
+blocks; the Rust function passes the two FIPS examples in its own unit tests.
+
+| One compression | Interactions | Of which extrinsic calls | Depth |
+|---|---|---|---|
+| In Vine (`sha256::compress`) | 4,238 | 2,511 | 1,080 |
+| As an extrinsic (`sha256_ext::compress`) | 102 | 34 | 53 |
+
+So the extrinsic is about 42 times cheaper in interactions and 20 times shallower. Its 102
+interactions are not the hash: they are the packing of 24 inputs and 8 outputs through
+binary extrinsic nodes, since an IVM extrinsic takes two values or returns two.
+
+What this settles: an out-of-tree binary can add extrinsics to the IVM using only public
+parts of the `ivm` and `ivy` crates, and a Vine program compiled by the stock `vine build`
+can call them. What it does not give: `vine run`, `vine test` and the REPL for such
+programs; they go through `vine build` and the runner.
+
 ## Not done
 
 - The inverse transform, and a round-trip test.
@@ -146,3 +170,4 @@ Out of scope here:
 - 2026-11-22: SHA-256 added with tests and measurements (above). Vine's own test runner is in use: `#[test]` functions run by `vine test`.
 - 2026-11-22: The 8-worker stall traced to the per-worker heap split and an unnoticed worker panic; heap appetite of `hash` noted.
 - 2026-11-22: `compress` now waits for its state; heap for 512,000 bytes fell from 597 MB to 73 MB. All checks rerun and passing.
+- 2026-11-22: `runner/` added with the `zk:sha256:compress` extrinsic; `sha256_ext.vi`; checks passing.

@@ -1,0 +1,4 @@
+# The toolchain Vine pins at the commit named in Cargo.toml.
+[toolchain]
+profile = "minimal"
+channel = "nightly-2025-11-11"

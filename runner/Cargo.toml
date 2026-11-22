@@ -1,0 +1,14 @@
+[package]
+name = "zkvine-run"
+version = "0.0.0"
+edition = "2024"
+description = "Runs an Ivy program on the IVM with zkvine's extrinsics added to the standard ones"
+
+# The IVM comes from a checkout of VineLang/vine at `runner/vine` (a clone or a symlink;
+# not tracked here). Tested at commit cf0c325834d5bf4c8d43aa36f7fb76faf2496988.
+[dependencies]
+ivm = { path = "vine/ivm" }
+ivy = { path = "vine/ivy" }
+vine-util = { path = "vine/util" }
+
+[workspace]
