@@ -5,3 +5,4 @@ pub mod ntt;
 pub mod tree_ntt;
 pub mod sha256;
 pub mod sha256_ext;
+pub mod ext4;

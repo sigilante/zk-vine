@@ -1,0 +1,92 @@
+
+/// The degree-4 extension of BabyBear: polynomials a0 + a1 x + a2 x^2 + a3 x^3
+/// over the base field, modulo x^4 + 11.
+///
+/// The four coefficients are base-field elements in Montgomery form, as in
+/// `babybear`. x^4 + 11 is irreducible over BabyBear, so every non-zero
+/// element has an inverse.
+
+use #zkvine::babybear as bb;
+
+pub struct* Ext4(pub (N32, N32, N32, N32));
+
+/// 11 and -11 in the base field, in Montgomery form.
+const eleven: N32 = 939524073;
+const neg_eleven: N32 = 1073741848;
+
+pub mod Ext4 {
+  pub const zero: Ext4 = Ext4((0, 0, 0, 0));
+  pub const one: Ext4 = Ext4((bb::one, 0, 0, 0));
+
+  /// The base-field element `a` (Montgomery form) as an element of the extension.
+  pub fn from_base(a: N32) -> Ext4 {
+    Ext4((a, 0, 0, 0))
+  }
+
+  pub fn .add(Ext4((a0, a1, a2, a3)), Ext4((b0, b1, b2, b3))) -> Ext4 {
+    Ext4((bb::add(a0, b0), bb::add(a1, b1), bb::add(a2, b2), bb::add(a3, b3)))
+  }
+
+  pub fn .sub(Ext4((a0, a1, a2, a3)), Ext4((b0, b1, b2, b3))) -> Ext4 {
+    Ext4((bb::sub(a0, b0), bb::sub(a1, b1), bb::sub(a2, b2), bb::sub(a3, b3)))
+  }
+
+  pub fn .neg(Ext4((a0, a1, a2, a3))) -> Ext4 {
+    Ext4((bb::sub(0, a0), bb::sub(0, a1), bb::sub(0, a2), bb::sub(0, a3)))
+  }
+
+  /// The product with a base-field element.
+  pub fn .scale(Ext4((a0, a1, a2, a3)), k: N32) -> Ext4 {
+    Ext4((bb::mul(a0, k), bb::mul(a1, k), bb::mul(a2, k), bb::mul(a3, k)))
+  }
+
+  /// The product: schoolbook multiplication, with x^4 replaced by -11.
+  pub fn .mul(Ext4((a0, a1, a2, a3)), Ext4((b0, b1, b2, b3))) -> Ext4 {
+    let high0 = bb::add(bb::add(bb::mul(a1, b3), bb::mul(a2, b2)), bb::mul(a3, b1));
+    let high1 = bb::add(bb::mul(a2, b3), bb::mul(a3, b2));
+    let high2 = bb::mul(a3, b3);
+    Ext4((
+      bb::add(bb::mul(a0, b0), bb::mul(neg_eleven, high0)),
+      bb::add(bb::add(bb::mul(a0, b1), bb::mul(a1, b0)), bb::mul(neg_eleven, high1)),
+      bb::add(bb::add(bb::add(bb::mul(a0, b2), bb::mul(a1, b1)), bb::mul(a2, b0)), bb::mul(neg_eleven, high2)),
+      bb::add(bb::add(bb::add(bb::mul(a0, b3), bb::mul(a1, b2)), bb::mul(a2, b1)), bb::mul(a3, b0)),
+    ))
+  }
+
+  /// The inverse; the inverse of zero is zero.
+  ///
+  /// With y = x^2 (so y^2 = -11), write a = A + B x where A = a0 + a2 y and
+  /// B = a1 + a3 y. Then a (A - B x) = A^2 - B^2 y = n0 + n1 y, and
+  /// (n0 + n1 y)(n0 - n1 y) = n0^2 + 11 n1^2 lies in the base field. So
+  /// 1/a = (A - B x)(n0 - n1 y) / (n0^2 + 11 n1^2).
+  pub fn .inv(Ext4((a0, a1, a2, a3))) -> Ext4 {
+    let a1a3 = bb::mul(a1, a3);
+    let a0a2 = bb::mul(a0, a2);
+    let n0 = bb::add(bb::mul(a0, a0), bb::mul(eleven, bb::sub(bb::add(a1a3, a1a3), bb::mul(a2, a2))));
+    let n1 = bb::add(bb::sub(bb::add(a0a2, a0a2), bb::mul(a1, a1)), bb::mul(eleven, bb::mul(a3, a3)));
+    let norm = bb::add(bb::mul(n0, n0), bb::mul(eleven, bb::mul(n1, n1)));
+    let scale = bb::inv(norm);
+    let m0 = bb::mul(n0, scale);
+    let m1 = bb::sub(0, bb::mul(n1, scale));
+    Ext4((
+      bb::add(bb::mul(a0, m0), bb::mul(neg_eleven, bb::mul(a2, m1))),
+      bb::sub(0, bb::add(bb::mul(a1, m0), bb::mul(neg_eleven, bb::mul(a3, m1)))),
+      bb::add(bb::mul(a0, m1), bb::mul(a2, m0)),
+      bb::sub(0, bb::add(bb::mul(a1, m1), bb::mul(a3, m0))),
+    ))
+  }
+
+  pub fn .eq(Ext4((a0, a1, a2, a3)), Ext4((b0, b1, b2, b3))) -> Bool {
+    a0 == b0 and a1 == b1 and a2 == b2 and a3 == b3
+  }
+
+  /// The coefficients out of Montgomery form, lowest degree first.
+  pub fn .plain(Ext4((a0, a1, a2, a3))) -> (N32, N32, N32, N32) {
+    (bb::from_mont(a0), bb::from_mont(a1), bb::from_mont(a2), bb::from_mont(a3))
+  }
+
+  /// The element with the given plain coefficients, lowest degree first.
+  pub fn from_plain(a0: N32, a1: N32, a2: N32, a3: N32) -> Ext4 {
+    Ext4((bb::to_mont(a0), bb::to_mont(a1), bb::to_mont(a2), bb::to_mont(a3)))
+  }
+}

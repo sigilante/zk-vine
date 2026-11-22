@@ -66,6 +66,11 @@ pub fn pow(base: N32, exp: N32) -> N32 {
   acc
 }
 
+/// The inverse, in Montgomery form; the inverse of zero is zero.
+pub fn inv(a: N32) -> N32 {
+  pow(a, p - 2)
+}
+
 /// A primitive 2^log_n-th root of unity, in Montgomery form.
 pub fn root(log_n: N32) -> N32 {
   pow(to_mont(root_27), 1 << (27 - log_n))

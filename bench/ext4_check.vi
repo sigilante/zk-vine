@@ -1,0 +1,31 @@
+
+use #zkvine::{babybear, ext4::Ext4};
+
+#[configurable]
+const count: N32 = 200;
+
+/// Folds add, sub, mul, scale and inv over a deterministic sequence of
+/// extension-field elements. `ref/ext4_ref.py` prints the same line.
+pub fn main(&io: &IO) {
+  let seed = 123456789;
+  let acc = Ext4::one;
+  for _ in 0..count {
+    let c = [];
+    for _ in 0..5 {
+      seed = seed * 1664525 + 1013904223;
+      let v = seed >> 1;
+      c.push_back(if v >= babybear::p { v - babybear::p } else { v });
+    }
+    let x = Ext4::from_plain(
+      c.pop_front().assume(),
+      c.pop_front().assume(),
+      c.pop_front().assume(),
+      c.pop_front().assume(),
+    );
+    let k = babybear::to_mont(c.pop_front().assume());
+    // acc = (acc * x + x.inv() - x.scale(k)) * (acc + x).inv()
+    acc = acc.mul(x).add(x.inv()).sub(x.scale(k)).mul(acc.add(x).inv());
+  }
+  let (a0, a1, a2, a3) = acc.plain();
+  io.println("ext4 = {a0} {a1} {a2} {a3}");
+}

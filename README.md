@@ -3,7 +3,8 @@
 Zero-knowledge proving kernels written in [Vine](https://github.com/VineLang/vine), measured
 on the IVM in interactions, depth and breadth.
 
-State: an experiment. Two fields, two NTTs and SHA-256 exist and agree with their references.
+State: an experiment. Two fields, an extension field, two NTTs and SHA-256 exist and agree
+with their references.
 Nothing here is constant-time or reviewed, and nothing should be used to protect anything.
 
 ## Contents
@@ -12,6 +13,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 |---|---|
 | `zkvine/babybear.vi` | BabyBear (p = 15·2²⁷ + 1): add, sub, Montgomery mul, pow, roots of unity |
 | `zkvine/m31.vi` | Mersenne-31 (p = 2³¹ − 1): add, sub, mul |
+| `zkvine/ext4.vi` | The degree-4 extension of BabyBear, modulo x⁴ + 11 |
 | `zkvine/ntt.vi` | Radix-2 NTT over BabyBear on a `List[N32]` |
 | `zkvine/tree_ntt.vi` | The same transform on a perfect binary tree |
 | `zkvine/sha256.vi` | SHA-256 (FIPS 180-4): the compression function and the hash of a byte list |
@@ -32,6 +34,8 @@ vine run bench/field_check.vi --lib zkvine   # compare with: python3 ref/field_r
 vine test tests/sha256_test.vi --lib zkvine  # the FIPS 180-4 vectors
 VINE=/path/to/vine bench/sha256_check.sh     # 131 lengths against hashlib, and the cost table
 VINE=/path/to/vine bench/sha256_ext_check.sh # the same through the extrinsic (build runner/ first)
+vine test tests/ext4_test.vi --lib zkvine    # the extension field
+VINE=/path/to/vine bench/ext4_check.sh       # the same against the Python reference, and its cost
 ```
 
 ## Result so far

@@ -1,0 +1,20 @@
+
+use #zkvine::ext4::Ext4;
+
+#[configurable]
+const count: N32 = 100;
+
+#[configurable]
+const invert: Bool = false;
+
+/// A chain of `count` multiplications (or inversions, with `--config invert true`)
+/// in the extension field. For measuring one operation.
+pub fn main(&io: &IO) {
+  let step = Ext4::from_plain(3, 1000000007, 2013265920, 42);
+  let acc = Ext4::from_plain(5, 6, 7, 8);
+  for _ in 0..count {
+    acc = if invert { acc.inv().add(step) } else { acc.mul(step) };
+  }
+  let (a0, a1, a2, a3) = acc.plain();
+  io.println("{a0} {a1} {a2} {a3}");
+}

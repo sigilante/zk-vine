@@ -124,6 +124,31 @@ parts of the `ivm` and `ivy` crates, and a Vine program compiled by the stock `v
 can call them. What it does not give: `vine run`, `vine test` and the REPL for such
 programs; they go through `vine build` and the runner.
 
+## The degree-4 extension field, 2026-11-22
+
+`zkvine/ext4.vi`: BabyBear[x] / (x⁴ + 11), four Montgomery-form coefficients, lowest degree
+first. Addition, subtraction, negation, scaling by a base element, multiplication, inverse
+(zero inverts to zero). `babybear::inv` was added for it.
+
+Checks, all passing:
+
+- `vine test tests/ext4_test.vi --lib zkvine`: x⁴ = −11; identities; commutativity,
+  associativity and distributivity on fixed elements; a·a⁻¹ = 1; 0⁻¹ = 0; scaling and the
+  embedding of the base field.
+- `bench/ext4_check.sh`: a 200-step fold mixing every operation agrees with
+  `ref/ext4_ref.py`. The reference multiplies polynomials and reduces, and inverts by raising
+  to the power p⁴ − 2, so it shares nothing with the closed formula in `ext4.vi`. It also
+  checks that x⁴ + 11 is irreducible, by the criterion for binomials (Lidl and
+  Niederreiter, Theorem 3.75).
+- Chains of 100 multiplications and of 100 inversions give the reference's values.
+
+| One operation | Interactions | Of which extrinsic calls | Depth |
+|---|---|---|---|
+| Multiplication | 475 | 215 | 43 |
+| Inversion (plus one addition) | 1,749 | 814 | 640 |
+
+The inversion's depth is the base-field inverse, a 31-bit exponentiation done step by step.
+
 ## Not done
 
 - The inverse transform, and a round-trip test.
@@ -131,7 +156,8 @@ programs; they go through `vine build` and the runner.
   NTT. `m31.vi` is field arithmetic only (checked by `bench/field_check.vi`, 2,000 steps).
 - A cost for one field multiply in isolation, and the same kernels with a hypothetical
   `field_mul` extrinsic.
-- Edge cases of the field code beyond the one pseudo-random sequence (0, p − 1, and so on).
+- Edge cases of the base-field code beyond the one pseudo-random sequence (0, p − 1, and so on).
+- A faster base-field inverse than exponentiation.
 - Poseidon2, and a Merkle tree.
 - SHA-256 over a tree or array of bytes instead of a `List`.
 - A licence.
@@ -171,3 +197,4 @@ Out of scope here:
 - 2026-11-22: The 8-worker stall traced to the per-worker heap split and an unnoticed worker panic; heap appetite of `hash` noted.
 - 2026-11-22: `compress` now waits for its state; heap for 512,000 bytes fell from 597 MB to 73 MB. All checks rerun and passing.
 - 2026-11-22: `runner/` added with the `zk:sha256:compress` extrinsic; `sha256_ext.vi`; checks passing.
+- 2026-11-22: `ext4.vi` added with tests, reference and measurements.

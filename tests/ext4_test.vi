@@ -1,0 +1,53 @@
+
+use #zkvine::{babybear, ext4::Ext4};
+
+fn check(name: String, got: Ext4, want: Ext4) {
+  let (g0, g1, g2, g3) = got.plain();
+  let (w0, w1, w2, w3) = want.plain();
+  assert got.eq(want) else {
+    debug::error("{name}: got {g0} {g1} {g2} {g3}, expected {w0} {w1} {w2} {w3}")
+  }
+}
+
+const x: Ext4 = Ext4::from_plain(0, 1, 0, 0);
+const a: Ext4 = Ext4::from_plain(3, 1000000007, 2013265920, 42);
+const b: Ext4 = Ext4::from_plain(999, 0, 7, 2013265900);
+const c: Ext4 = Ext4::from_plain(5, 6, 7, 8);
+
+#[test]
+pub fn x_to_the_fourth_is_minus_eleven(&_io: &IO) {
+  check("x^4", x.mul(x).mul(x).mul(x), Ext4::from_plain(babybear::p - 11, 0, 0, 0));
+}
+
+#[test]
+pub fn one_is_the_identity(&_io: &IO) {
+  check("a * 1", a.mul(Ext4::one), a);
+  check("a + 0", a.add(Ext4::zero), a);
+}
+
+#[test]
+pub fn multiplication_commutes_and_associates(&_io: &IO) {
+  check("ab = ba", a.mul(b), b.mul(a));
+  check("(ab)c = a(bc)", a.mul(b).mul(c), a.mul(b.mul(c)));
+}
+
+#[test]
+pub fn multiplication_distributes(&_io: &IO) {
+  check("a(b + c)", a.mul(b.add(c)), a.mul(b).add(a.mul(c)));
+  check("a(b - c)", a.mul(b.sub(c)), a.mul(b).sub(a.mul(c)));
+}
+
+#[test]
+pub fn inverse(&_io: &IO) {
+  check("a * 1/a", a.mul(a.inv()), Ext4::one);
+  check("b * 1/b", b.mul(b.inv()), Ext4::one);
+  check("x * 1/x", x.mul(x.inv()), Ext4::one);
+  check("1/0", Ext4::zero.inv(), Ext4::zero);
+}
+
+#[test]
+pub fn negation_and_scaling(&_io: &IO) {
+  check("a + -a", a.add(a.neg()), Ext4::zero);
+  check("a scaled by 7", a.scale(babybear::to_mont(7)), a.mul(Ext4::from_plain(7, 0, 0, 0)));
+  check("base embeds", Ext4::from_base(babybear::to_mont(7)), Ext4::from_plain(7, 0, 0, 0));
+}
