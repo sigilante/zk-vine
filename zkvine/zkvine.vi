@@ -3,3 +3,4 @@ pub mod babybear;
 pub mod m31;
 pub mod ntt;
 pub mod tree_ntt;
+pub mod sha256;

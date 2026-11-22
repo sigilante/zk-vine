@@ -3,7 +3,7 @@
 Zero-knowledge proving kernels written in [Vine](https://github.com/VineLang/vine), measured
 on the IVM in interactions, depth and breadth.
 
-State: an experiment. Two fields and two NTTs exist and agree with a Python reference.
+State: an experiment. Two fields, two NTTs and SHA-256 exist and agree with their references.
 Nothing here is constant-time or reviewed, and nothing should be used to protect anything.
 
 ## Contents
@@ -14,6 +14,8 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/m31.vi` | Mersenne-31 (p = 2³¹ − 1): add, sub, mul |
 | `zkvine/ntt.vi` | Radix-2 NTT over BabyBear on a `List[N32]` |
 | `zkvine/tree_ntt.vi` | The same transform on a perfect binary tree |
+| `zkvine/sha256.vi` | SHA-256 (FIPS 180-4): the compression function and the hash of a byte list |
+| `tests/` | Tests run by `vine test` |
 | `bench/` | Benchmark programs and `run.sh` |
 | `ref/` | Python references that print the same lines |
 | `NOTES.md` | Results, open questions, status log |
@@ -25,6 +27,8 @@ Needs a `vine` binary built from VineLang/vine (tested at commit `cf0c325`) and 
 ```sh
 VINE=/path/to/vine bench/run.sh 8 12 16      # both NTTs, checked against ref/ntt_ref.py
 vine run bench/field_check.vi --lib zkvine   # compare with: python3 ref/field_ref.py
+vine test tests/sha256_test.vi --lib zkvine  # the FIPS 180-4 vectors
+VINE=/path/to/vine bench/sha256_check.sh     # 131 lengths against hashlib, and the cost table
 ```
 
 ## Result so far

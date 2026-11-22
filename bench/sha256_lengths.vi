@@ -1,0 +1,18 @@
+
+use #zkvine::sha256;
+
+#[configurable]
+const max_len: N32 = 130;
+
+/// Prints the digest of one message of each length from 0 to `max_len`.
+/// The message of length n has bytes (7 * i + n) mod 256. `ref/sha256_ref.py`
+/// prints the same lines from Python's hashlib.
+pub fn main(&io: &IO) {
+  for n in 0..=max_len {
+    let bytes = [];
+    for i in 0..n {
+      bytes.push_back((7 * i + n) & 255);
+    }
+    io.println("{n} {sha256::hash(bytes).hex()}");
+  }
+}

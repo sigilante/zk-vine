@@ -1,0 +1,43 @@
+
+use #zkvine::sha256;
+
+// Test vectors from FIPS 180-4 and the NIST example values for SHA-256.
+
+fn expect(name: String, bytes: List[N32], digest: String) {
+  let got = sha256::hash(bytes).hex();
+  assert got == digest else {
+    debug::error("{name}: got {got}, expected {digest}")
+  }
+}
+
+#[test]
+pub fn empty_message(&_io: &IO) {
+  expect("empty", [], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+}
+
+#[test]
+pub fn abc(&_io: &IO) {
+  expect(
+    "abc",
+    sha256::ascii("abc"),
+    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  );
+}
+
+#[test]
+pub fn two_blocks(&_io: &IO) {
+  expect(
+    "448 bits",
+    sha256::ascii("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+    "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+  );
+}
+
+#[test]
+pub fn one_million_a(&_io: &IO) {
+  expect(
+    "one million a",
+    List::new(1000000, 97),
+    "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
+  );
+}

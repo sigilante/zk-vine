@@ -1,0 +1,11 @@
+
+use #zkvine::sha256;
+
+#[configurable]
+const len: N32 = 6400;
+
+/// Hashes `len` bytes of the letter a and prints the digest. For measuring
+/// the whole hash, including padding and the packing of bytes into blocks.
+pub fn main(&io: &IO) {
+  io.println(sha256::hash(List::new(len, 97)).hex());
+}

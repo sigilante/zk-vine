@@ -38,6 +38,38 @@ Wall time for the tree NTT at n = 2¹⁶, default (depth-first) schedule, one ru
 careful benchmark: 1,117 ms with no workers, 309 ms with 4, 177 ms with 8. The list NTT took
 2,799 ms with no workers.
 
+## SHA-256, 2026-11-22
+
+`zkvine/sha256.vi`, written from FIPS 180-4. Same build and machine as above.
+
+Checks, all passing:
+
+- `vine test tests/sha256_test.vi --lib zkvine`: the standard vectors (the empty message,
+  "abc", the 448-bit message, one million "a"). A copy of the test with one digest altered
+  fails and exits 1, so the harness does report failures.
+- `bench/sha256_check.sh`: one message of every length from 0 to 130 bytes gives the digest
+  Python's hashlib gives (131 of 131); and the chained compression function agrees with an
+  independent Python transcription of the standard at 1, 2, 101 and 201 blocks.
+
+Cost, with `--breadth-first`, from the difference between 101 and 201 chained compressions
+(and, for the whole hash, between 6,400 and 12,800 bytes):
+
+| | Interactions | Of which extrinsic calls | Depth | Breadth |
+|---|---|---|---|---|
+| One compression | 4,200 | 2,508 | 1,130 | about 4 |
+| One 64-byte block through `hash` | 6,561 | 3,130 | 1,130 | about 5 |
+
+- 60% of a compression is extrinsic calls: the 32-bit additions, rotations and logic.
+- Depth is about 18 per round. The rounds form a chain, so one hash is sequential; breadth
+  has to come from hashing many things at once.
+- Packing bytes into blocks from a `List` costs about 2,400 interactions per block on top of
+  the compression.
+- One million bytes: 102,523,810 interactions, 2.3 s with no workers (one run).
+
+One unexplained observation: the same million-byte hash with `-w 8` had not finished after
+five minutes and was stopped. At 64,000 bytes, `-w 8` and `-w 2` finish in about 65 ms,
+against 105 ms with no workers. Seen once; not investigated.
+
 ## Not done
 
 - The inverse transform, and a round-trip test.
@@ -46,7 +78,8 @@ careful benchmark: 1,117 ms with no workers, 309 ms with 4, 177 ms with 8. The l
 - A cost for one field multiply in isolation, and the same kernels with a hypothetical
   `field_mul` extrinsic.
 - Edge cases of the field code beyond the one pseudo-random sequence (0, p − 1, and so on).
-- A hash (Poseidon2) and a Merkle tree.
+- Poseidon2, and a Merkle tree.
+- SHA-256 over a tree or array of bytes instead of a `List`.
 - A licence.
 
 ## Scope (Neal, 2026-11-21)
@@ -80,3 +113,4 @@ Out of scope here:
 - 2026-11-22: This repository holds generic modules only (fields, transforms, and later
   hashes, Merkle and FRI checking), written and tested from public sources. Work that is
   specific to one consumer lives in separate repositories that depend on this one.
+- 2026-11-22: SHA-256 added with tests and measurements (above). Vine's own test runner is in use: `#[test]` functions run by `vine test`.
