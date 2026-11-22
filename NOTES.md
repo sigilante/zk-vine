@@ -76,3 +76,7 @@ Out of scope here:
 - 2026-11-21: Repository created (branch `master`, no commits yet). BabyBear, M31, list NTT
   and tree NTT written; all agree with the Python references at the sizes above.
 - 2026-11-21: Scope set by Neal (above). Remote `origin` = `sigilante/zk-vine` added; first commit made locally, not pushed.
+- 2026-11-21: Pushed `master` (4826d75) to `sigilante/zk-vine` with Neal's approval.
+- 2026-11-22: This repository holds generic modules only (fields, transforms, and later
+  hashes, Merkle and FRI checking), written and tested from public sources. Work that is
+  specific to one consumer lives in separate repositories that depend on this one.
