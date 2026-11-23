@@ -14,4 +14,9 @@ for k in "${@:-8}"; do
     printf '%-8s log_n=%-2s ok ' "$b" "$k"
     printf '%s\n' "$out" | awk '/Total|Extrinsic|Depth|Breadth|Heap/ {printf "%s=%s ", $1, $2} END {print ""}'
   done
+  out=$("$VINE" run bench/tree_ntt_bench.vi --lib zkvine --config log_n "$k" --config msb true --breadth-first --no-perf 2>&1)
+  got=$(printf '%s\n' "$out" | head -1 | sed 's/.*checksum = //')
+  [ "$got" = "$want" ] || { echo "MISMATCH tree_ntt msb log_n=$k: got $got, want $want"; exit 1; }
+  printf '%-8s log_n=%-2s ok ' "tree msb" "$k"
+  printf '%s\n' "$out" | awk '/Total|Extrinsic|Depth|Breadth|Heap/ {printf "%s=%s ", $1, $2} END {print ""}'
 done

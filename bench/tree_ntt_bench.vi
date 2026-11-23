@@ -1,13 +1,20 @@
 
-use #zkvine::{babybear, tree_ntt::{Tree, forward}};
+use #zkvine::{babybear, tree_ntt::{Tree, forward, forward_msb}};
 
 #[configurable]
 const log_n: N32 = 8;
 
+#[configurable]
+const msb: Bool = false;
+
 pub fn main(&io: &IO) {
   let n = 1 << log_n;
   let input = Tree::build(log_n, fn* (i: N32) { babybear::to_mont(i * i + 1) });
-  let out = forward(input, babybear::root(log_n));
-  let sum = out.sum_indexed(fn* (i: N32, x: N32) { babybear::from_mont(x) * (i + 1) });
+  let weigh = fn* (i: N32, x: N32) { babybear::from_mont(x) * (i + 1) };
+  let sum = if msb {
+    forward_msb(input, babybear::root(log_n), log_n).sum_indexed_msb(weigh)
+  } else {
+    forward(input, babybear::root(log_n)).sum_indexed(weigh)
+  };
   io.println("n = {n}; checksum = {sum}");
 }

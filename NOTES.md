@@ -232,6 +232,16 @@ lists. Calls to the generic functions need the digest type written out
 (`merkle::commit[D, _, _](...)`): left to inference, the compiler reports "search limit
 reached when finding impl of trait `Fork[?]`".
 
+## A transform in natural-order layout, 2026-11-23
+
+`tree_ntt::forward_msb` gives the same values as `forward` in a tree indexed
+most-significant bit first, which is the layout of an array in natural order. A Merkle tree
+over it has rows i and i + 1 as siblings, as RISC Zero's trees do, and the 2^k points that
+differ in the top k bits are one position in each of the 2^k subtrees k levels down, so
+`merkle::commit` over those subtrees as columns puts a whole coset in one leaf. Checked by
+`bench/run.sh` against the same reference: at 2^12, 3,233,794 interactions against
+2,870,900 for `forward`, depth 1,213 against 1,212.
+
 ## Not done
 
 - An M31 transform: M31 has no large power-of-two subgroup, so it needs the circle-group
@@ -285,3 +295,4 @@ Out of scope here:
 - 2026-11-22: Input extrinsics added to the runner, with `input.vi`.
 - 2026-11-23: `lde.vi` and `merkle.vi` added (branch `prover-layers`).
 - 2026-11-23: Merkle tree made generic in the digest; tuple digests and a direct two-digest hash.
+- 2026-11-23: `forward_msb` added.

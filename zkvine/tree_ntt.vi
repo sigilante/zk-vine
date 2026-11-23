@@ -30,6 +30,19 @@ pub mod Tree {
     sum_from(self, 0, 0, f)
   }
 
+  /// The same sum for a tree indexed most-significant bit first: the left child holds
+  /// the lower half of the indices.
+  pub fn .sum_indexed_msb[F*; fn F(N32, N32) -> N32](self: Tree, f: F) -> N32 {
+    sum_from_msb(self, 0, f)
+  }
+
+  fn sum_from_msb[F*; fn F(N32, N32) -> N32](tree: Tree, index: N32, f: F) -> N32 {
+    match tree {
+      Tree::Leaf(x) { f(index, x) }
+      Tree::Node(l, r) { sum_from_msb(l, index << 1, f) + sum_from_msb(r, (index << 1) | 1, f) }
+    }
+  }
+
   fn sum_from[F*; fn F(N32, N32) -> N32](tree: Tree, index: N32, bit: N32, f: F) -> N32 {
     match tree {
       Tree::Leaf(x) { f(index, x) }
@@ -66,5 +79,48 @@ fn butterfly(e: Tree, o: Tree, c: N32, v: N32) -> Tree {
       Tree::Node(butterfly(e0, o0, c, v2), butterfly(e1, o1, babybear::mul(c, v), v2))
     }
     _ { debug::error("butterfly: trees of different shapes") }
+  }
+}
+
+/// The same transform with the result indexed most-significant bit first: the left child
+/// holds the values at w^0 .. w^(n/2 - 1), in the layout of an array in natural order. A
+/// Merkle tree over it has rows i and i + 1 as siblings, and the n/2^k points that differ
+/// in the top k bits (a coset of the subgroup of order 2^k) are the same position in each
+/// of the 2^k subtrees k levels down. The input is indexed least-significant bit first,
+/// as for `forward`; `levels` is its depth.
+pub fn forward_msb(tree: Tree, w: N32, levels: N32) -> Tree {
+  match tree {
+    Tree::Leaf(x) { Tree::Leaf(x) }
+    Tree::Node(even, odd) {
+      let w2 = babybear::mul(w, w);
+      // The factor for index k is w^k. Its bits are met from the top: the first is worth
+      // w^(n/4), the last w.
+      let powers = [];
+      let power = w;
+      for _ in 1..levels {
+        powers.push_front(power);
+        power = babybear::mul(power, power);
+      }
+      let (low, high) = mix(forward_msb(even, w2, levels - 1), forward_msb(odd, w2, levels - 1), babybear::one, powers);
+      Tree::Node(low, high)
+    }
+  }
+}
+
+/// e + c * o and e - c * o at every index, where `c` is w^k for the bits of k fixed so far
+/// and `powers` holds the worth of each remaining bit.
+fn mix(e: Tree, o: Tree, c: N32, powers: List[N32]) -> (Tree, Tree) {
+  match (e, o) {
+    (Tree::Leaf(x), Tree::Leaf(y)) {
+      let t = babybear::mul(c, y);
+      (Tree::Leaf(babybear::add(x, t)), Tree::Leaf(babybear::sub(x, t)))
+    }
+    (Tree::Node(e0, e1), Tree::Node(o0, o1)) {
+      let step = powers.pop_front().or_use(babybear::one);
+      let (low0, high0) = mix(e0, o0, c, powers);
+      let (low1, high1) = mix(e1, o1, babybear::mul(c, step), powers);
+      (Tree::Node(low0, low1), Tree::Node(high0, high1))
+    }
+    _ { debug::error("mix: trees of different shapes") }
   }
 }
