@@ -53,3 +53,25 @@ fn take(&cells: &List[N32]) -> N32 {
 pub fn hash(elems: List[N32]) -> List[N32] {
   #zkvine::poseidon2::hash_with(elems, fn* (cells: List[N32]) { permute(cells) })
 }
+
+/// `#zkvine::poseidon2::digest`, with the extrinsic permutation.
+pub fn digest(elems: List[N32]) -> (N32, N32, N32, N32, N32, N32, N32, N32) {
+  #zkvine::poseidon2::tuple(hash(elems))
+}
+
+/// `#zkvine::poseidon2::compress`, with the extrinsic permutation called on the 16 values
+/// directly: no list is built or taken apart.
+pub fn compress(
+  (a0, a1, a2, a3, a4, a5, a6, a7): (N32, N32, N32, N32, N32, N32, N32, N32),
+  (b0, b1, b2, b3, b4, b5, b6, b7): (N32, N32, N32, N32, N32, N32, N32, N32),
+) -> (N32, N32, N32, N32, N32, N32, N32, N32) {
+  let z = 0;
+  let (d0, d1, d2, d3, d4, d5, d6, d7, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _): (N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32, N32) = safe $ivy {
+    ${a0} = vi:ext#24[zk:poseidon2:permute](
+      ${a1} ${a2} ${a3} ${a4} ${a5} ${a6} ${a7} ${b0} ${b1} ${b2} ${b3} ${b4} ${b5} ${b6} ${b7}
+      ${z} ${z} ${z} ${z} ${z} ${z} ${z} ${z}
+      ^0 ^1 ^2 ^3 ^4 ^5 ^6 ^7 ^8 ^9 ^10 ^11 ^12 ^13 ^14 ^15 ^16 ^17 ^18 ^19 ^20 ^21 ^22 ^23
+    )
+  };
+  (d0, d1, d2, d3, d4, d5, d6, d7)
+}

@@ -1,21 +1,22 @@
 
 use #zkvine::tree_ntt::Tree;
 
-/// A Merkle tree over the rows of one or more `tree_ntt::Tree`s of equal depth, with the
-/// hash passed in: it takes a list of field elements and returns a digest (a list of
-/// them). A leaf is the hash of a row, one value from each column; an inner node is the
-/// hash of its two children's digests, left then right.
+/// A Merkle tree over the rows of one or more `tree_ntt::Tree`s of equal depth. The
+/// digest type `D` and both hashes are passed in: `leaf` hashes a row (one value from each
+/// column, as a list) and `node` hashes two children's digests, left then right. A digest
+/// that is a tuple, not a list, keeps a level shallow: joining and splitting lists around
+/// the hash cost more depth than the hash did.
 ///
 /// The tree has the shape of the columns, so it is indexed least-significant bit first:
 /// rows i and i + n/2 are siblings at the bottom. On a domain of size n those are the
 /// points x and -x.
-pub enum* Hashes {
-  Leaf(List[N32]),
-  Node(List[N32], Hashes, Hashes),
+pub enum* Hashes[D] {
+  Leaf(D),
+  Node(D, Hashes[D], Hashes[D]),
 }
 
 /// Commits to the rows of `columns`, which must be non-empty and of one shape.
-pub fn commit[F*; fn F(List[N32]) -> List[N32]](columns: List[Tree], hash: F) -> Hashes {
+pub fn commit[D*, F*, G*; fn F(List[N32]) -> D, fn G(D, D) -> D](columns: List[Tree], leaf: F, node: G) -> Hashes[D] {
   let row = [];
   let lefts = [];
   let rights = [];
@@ -29,17 +30,17 @@ pub fn commit[F*; fn F(List[N32]) -> List[N32]](columns: List[Tree], hash: F) ->
     }
   }
   if lefts.len() == 0 {
-    Hashes::Leaf(hash(row))
+    Hashes::Leaf(leaf(row))
   } else {
-    let left = commit(lefts, hash);
-    let right = commit(rights, hash);
-    Hashes::Node(hash(left.root() ++ right.root()), left, right)
+    let left: Hashes[D] = commit[D, F, G](lefts, leaf, node);
+    let right: Hashes[D] = commit[D, F, G](rights, leaf, node);
+    Hashes::Node(node(left.root(), right.root()), left, right)
   }
 }
 
 pub mod Hashes {
   /// The digest at the top.
-  pub fn .root(&self: &Hashes) -> List[N32] {
+  pub fn .root[D*](&self: &Hashes[D]) -> D {
     match &self {
       &Hashes::Leaf(digest) { digest }
       &Hashes::Node(digest, _, _) { digest }
@@ -48,7 +49,7 @@ pub mod Hashes {
 
   /// The path for row `index`: the digest of the sibling at each level, from the top
   /// down. The tree is not consumed.
-  pub fn .open(&self: &Hashes, index: N32) -> List[List[N32]] {
+  pub fn .open[D*](&self: &Hashes[D], index: N32) -> List[D] {
     match &self {
       &Hashes::Leaf(_) { [] }
       &Hashes::Node(_, left, right) {
@@ -62,35 +63,19 @@ pub mod Hashes {
   }
 }
 
-/// Whether `path` (as `open` returns it) connects the row with digest `leaf` at `index`
-/// to `root`. A path of the wrong length for the tree fails, since it leads to another
-/// root.
-pub fn verify[F*; fn F(List[N32]) -> List[N32]](
-  root: List[N32],
-  index: N32,
-  leaf: List[N32],
-  path: List[List[N32]],
-  hash: F,
-) -> Bool {
+/// The root that `path` (as `open` returns it) leads to from the row with digest `leaf`
+/// at `index`. The opening is good if this equals the committed root. A path of the wrong
+/// length for the tree leads to another root.
+pub fn root_of[D*, G*; fn G(D, D) -> D](index: N32, leaf: D, path: List[D], node: G) -> D {
   let level = path.len();
   let digest = leaf;
   for sibling in path.reversed() {
     level -= 1;
     digest = if (index >> level) & 1 == 0 {
-      hash(digest ++ sibling)
+      node(digest, sibling)
     } else {
-      hash(sibling ++ digest)
+      node(sibling, digest)
     };
   }
-  same(digest, root)
-}
-
-fn same(a: List[N32], b: List[N32]) -> Bool {
-  let equal = a.len() == b.len();
-  for x in a {
-    if x != b.pop_front().or_use(0) {
-      equal = false;
-    }
-  }
-  equal
+  digest
 }

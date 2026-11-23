@@ -213,6 +213,25 @@ extrinsic, commit plus one opening and three verifications:
 Depth grows by about 350 per level in both; the work is wide. These are figures for this
 encoding, as elsewhere.
 
+## Merkle node cost, 2026-11-23
+
+Measured in a chain, with the permutation as an extrinsic: a node hash written as
+`hash(left ++ right)` on list digests cost 630 interactions and 285 of depth, of which the
+permutation was 498 and 57. The rest was joining and splitting lists. `merkle.vi` is now
+generic in the digest type, with separate `leaf` and `node` hashes, and
+`poseidon2_ext::compress` passes two 8-tuples straight to the extrinsic. The same
+benchmark as above:
+
+| Rows | Interactions | Depth | Breadth |
+|---|---|---|---|
+| 2^10 | 1,229,903 (was 1,673,305) | 3,199 (was 5,594) | 384 |
+| 2^14 | 19,509,986 (was 26,365,028) | 3,632 (was 6,977) | 5,371 |
+
+A level now adds about 108 of depth, against about 350. Leaf hashing still goes through
+lists. Calls to the generic functions need the digest type written out
+(`merkle::commit[D, _, _](...)`): left to inference, the compiler reports "search limit
+reached when finding impl of trait `Fork[?]`".
+
 ## Not done
 
 - An M31 transform: M31 has no large power-of-two subgroup, so it needs the circle-group
@@ -265,3 +284,4 @@ Out of scope here:
 - 2026-11-22: Corrections from a documentation review (the Angel): comments on `root`, `permute` and `compress`; two figures; the extension-field chains are now compared with the reference by `bench/ext4_check.sh`; build needs in the README.
 - 2026-11-22: Input extrinsics added to the runner, with `input.vi`.
 - 2026-11-23: `lde.vi` and `merkle.vi` added (branch `prover-layers`).
+- 2026-11-23: Merkle tree made generic in the digest; tuple digests and a direct two-digest hash.

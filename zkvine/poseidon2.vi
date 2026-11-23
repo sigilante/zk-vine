@@ -126,3 +126,30 @@ pub fn hash_with[F*; fn F(List[N32]) -> List[N32]](elems: List[N32], permutation
   let (digest, _) = cells.split_at(output);
   digest
 }
+
+/// A digest as a tuple: the first 8 cells.
+pub fn digest(elems: List[N32]) -> (N32, N32, N32, N32, N32, N32, N32, N32) {
+  tuple(hash(elems))
+}
+
+/// The hash of two digests, `a` then `b`: one permutation of the 16 elements over a zero
+/// capacity, as `hash` of their concatenation.
+pub fn compress(
+  (a0, a1, a2, a3, a4, a5, a6, a7): (N32, N32, N32, N32, N32, N32, N32, N32),
+  (b0, b1, b2, b3, b4, b5, b6, b7): (N32, N32, N32, N32, N32, N32, N32, N32),
+) -> (N32, N32, N32, N32, N32, N32, N32, N32) {
+  tuple(permute([a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7, 0, 0, 0, 0, 0, 0, 0, 0]))
+}
+
+/// The first 8 of a list of cells.
+pub fn tuple(cells: List[N32]) -> (N32, N32, N32, N32, N32, N32, N32, N32) {
+  let c0 = cells.pop_front().or_use(0);
+  let c1 = cells.pop_front().or_use(0);
+  let c2 = cells.pop_front().or_use(0);
+  let c3 = cells.pop_front().or_use(0);
+  let c4 = cells.pop_front().or_use(0);
+  let c5 = cells.pop_front().or_use(0);
+  let c6 = cells.pop_front().or_use(0);
+  let c7 = cells.pop_front().or_use(0);
+  (c0, c1, c2, c3, c4, c5, c6, c7)
+}

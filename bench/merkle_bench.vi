@@ -10,17 +10,25 @@ const index: N32 = 5;
 #[configurable]
 const extrinsic: Bool = false;
 
-fn hash(elems: List[N32]) -> List[N32] {
+fn leaf(elems: List[N32]) -> (N32, N32, N32, N32, N32, N32, N32, N32) {
   if extrinsic {
-    poseidon2_ext::hash(elems)
+    poseidon2_ext::digest(elems)
   } else {
-    poseidon2::hash(elems)
+    poseidon2::digest(elems)
   }
 }
 
-fn plain(digest: List[N32]) -> String {
+fn node(a: (N32, N32, N32, N32, N32, N32, N32, N32), b: (N32, N32, N32, N32, N32, N32, N32, N32)) -> (N32, N32, N32, N32, N32, N32, N32, N32) {
+  if extrinsic {
+    poseidon2_ext::compress(a, b)
+  } else {
+    poseidon2::compress(a, b)
+  }
+}
+
+fn plain((d0, d1, d2, d3, d4, d5, d6, d7): (N32, N32, N32, N32, N32, N32, N32, N32)) -> String {
   let out = [];
-  for x in digest {
+  for x in [d0, d1, d2, d3, d4, d5, d6, d7] {
     out.push_back("{bb::from_mont(x)}");
   }
   out.join(" ")
@@ -32,13 +40,14 @@ fn plain(digest: List[N32]) -> String {
 pub fn main(&io: &IO) {
   let first = Tree::build(log_n, fn* (i: N32) { bb::to_mont(i * i + 1) });
   let second = Tree::build(log_n, fn* (i: N32) { bb::to_mont(7 * i + 3) });
-  let h = fn* (elems: List[N32]) { hash(elems) };
-  let tree = merkle::commit([first, second], h);
+  let l = fn* (elems: List[N32]) { leaf(elems) };
+  let n = fn* (a: (N32, N32, N32, N32, N32, N32, N32, N32), b: (N32, N32, N32, N32, N32, N32, N32, N32)) { node(a, b) };
+  let tree: merkle::Hashes[(N32, N32, N32, N32, N32, N32, N32, N32)] = merkle::commit[(N32, N32, N32, N32, N32, N32, N32, N32), _, _]([first, second], l, n);
   let root = tree.root();
   let path = tree.open(index);
   let row = [bb::to_mont(index * index + 1), bb::to_mont(7 * index + 3)];
-  let good = merkle::verify(root, index, h(row), path, h);
-  let wrong_row = merkle::verify(root, index, h([bb::to_mont(index * index + 2), bb::to_mont(7 * index + 3)]), path, h);
-  let wrong_index = merkle::verify(root, index ^ 1, h(row), path, h);
+  let good = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index, l(row), path, n) == root;
+  let wrong_row = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index, l([bb::to_mont(index * index + 2), bb::to_mont(7 * index + 3)]), path, n) == root;
+  let wrong_index = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index ^ 1, l(row), path, n) == root;
   io.println("root {plain(root)}; path {path.len()}; {good} {wrong_row} {wrong_index}");
 }
