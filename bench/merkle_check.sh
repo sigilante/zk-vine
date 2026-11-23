@@ -2,7 +2,7 @@
 # Usage: bench/merkle_check.sh
 #   VINE=path/to/vine (default: vine on PATH); RUNNER=path/to/zkvine-run
 #   (default: runner/target/release/zkvine-run).
-# Checks the Merkle tree (commit, open, verify; two columns, Poseidon2) against the Python
+# Checks the Merkle tree (commit, open, root_of; two columns, Poseidon2) against the Python
 # reference, with the hash written in Vine and as an extrinsic, and prints the costs.
 set -eu
 VINE=${VINE:-vine}

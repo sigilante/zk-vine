@@ -25,8 +25,8 @@ pub mod Tree {
     }
   }
 
-  /// The value at `index` of a tree of depth `levels` indexed most-significant bit first.
-  /// The tree is not consumed.
+  /// The value at `index` of a tree indexed most-significant bit first. `levels` must be
+  /// the tree's depth and `index` below 2^levels. The tree is not consumed.
   pub fn .at_msb(&self: &Tree, index: N32, levels: N32) -> N32 {
     match &self {
       &Tree::Leaf(x) { x }
@@ -116,7 +116,7 @@ fn butterfly(e: Tree, o: Tree, c: N32, v: N32) -> Tree {
 
 /// The same transform with the result indexed most-significant bit first: the left child
 /// holds the values at w^0 .. w^(n/2 - 1), in the layout of an array in natural order. A
-/// Merkle tree over it has rows i and i + 1 as siblings, and the n/2^k points that differ
+/// Merkle tree over it has rows i and i + 1 as siblings, and the 2^k points that differ
 /// in the top k bits (a coset of the subgroup of order 2^k) are the same position in each
 /// of the 2^k subtrees k levels down. The input is indexed least-significant bit first,
 /// as for `forward`; `levels` is its depth.

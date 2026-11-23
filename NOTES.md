@@ -23,6 +23,10 @@ Counts include building the input and computing the checksum.
 
 Sizes 6, 10 and 14 were also run and fit the same pattern.
 
+This table was measured on 2026-11-21 with 31^15 as the root of unity. With 137 (since
+2026-11-23) the figures differ by under 1%: for example the tree NTT at n = 16 is 1,002
+deep, and at 2^16 it is 1,317 deep with breadth 45,230.
+
 What the table shows:
 
 1. **The data structure sets the depth.** On a list, depth grows in proportion to n
@@ -194,12 +198,14 @@ larger, shifted by a constant. `bench/lde_check.sh` compares a round trip and an
 
 | Rows | Interactions | Depth | Breadth |
 |---|---|---|---|
-| 2^8 | 999,928 | 2,311 | 432 |
-| 2^12 | 21,880,944 | 2,500 | 8,752 |
+| 2^8 | 999,723 | 2,311 | 432 |
+| 2^12 | 21,872,061 | 2,500 | 8,748 |
 
 `merkle.vi`: a tree of digests in the shape of the column trees. `commit` hashes each row
 (one value from each column) and each pair of children; `open` returns the siblings from
-the top down without consuming the tree; `verify` checks a path. The hash is a parameter.
+the top down without consuming the tree; `verify` checked a path. The hash was a parameter.
+(Rewritten the same day: see "Merkle node cost" below. There are now two hashes, `leaf` and
+`node`, and `root_of` in place of `verify`.)
 Because the trees are indexed least-significant bit first, rows i and i + n/2 (the points
 x and -x) are siblings at the bottom. `bench/merkle_check.sh` compares the root with Python
 and checks a good path, a wrong row and a wrong index. Two columns, Poseidon2 as an
@@ -239,8 +245,8 @@ most-significant bit first, which is the layout of an array in natural order. A 
 over it has rows i and i + 1 as siblings, as RISC Zero's trees do, and the 2^k points that
 differ in the top k bits are one position in each of the 2^k subtrees k levels down, so
 `merkle::commit` over those subtrees as columns puts a whole coset in one leaf. Checked by
-`bench/run.sh` against the same reference: at 2^12, 3,233,794 interactions against
-2,870,900 for `forward`, depth 1,213 against 1,212.
+`bench/run.sh` against the same reference: at 2^12, 3,234,304 interactions against
+2,868,378 for `forward`, depth 1,213 against 1,212.
 
 ## FRI commit phase, 2026-11-23
 
@@ -252,16 +258,16 @@ a least-significant-bit-first tree. So a fold is a sum of 16 subtrees, with no
 interpolation. Each round evaluates with `forward_msb`, and the 16 subtrees four levels
 down each coordinate's values are the columns for `merkle::commit`.
 
-`bench/fri_check.sh` compares every round's root and the final coefficients with
+`bench/fri_check.sh` compares every round's root and a checksum of the final coefficients with
 `ref/fri_ref.py`, which also checks the coefficient fold against the fold a verifier
 computes from a row (interpolate 16 values, evaluate at mix / x). The mix is taken from the
 root as a stand-in for a transcript. Poseidon2 as an extrinsic, `--breadth-first`:
 
 | Coefficients | Rounds | Interactions | Depth | Breadth |
 |---|---|---|---|---|
-| 2^9 | 1 | 7,078,551 | 9,687 | 730 |
-| 2^13 | 2 | 149,080,514 | 14,940 | 9,978 |
-| 2^14 | 2 | 313,573,924 | 15,946 | 19,664 |
+| 2^9 | 1 | 7,079,750 | 9,690 | 730 |
+| 2^13 | 2 | 149,107,985 | 14,941 | 9,979 |
+| 2^14 | 2 | 313,615,614 | 15,923 | 19,695 |
 
 Not written: the transcript, the final polynomial's commitment, the queries (rows and
 truncated paths), and the seal's word order. Not yet judged by a RISC Zero verifier: the
@@ -326,3 +332,10 @@ Out of scope here:
   2^27 (it was 31^15), so that a domain's points come in their order. Found when a seal in
   their layout was refused by a verifier for it: the same set of points, in another order.
   Also `Tree::at_msb`, `Tree::natural`, `Hashes::layer`, `Hashes::open_msb`.
+- 2026-11-23, after review: `merkle::root_of` takes the tree's depth and returns nothing for
+  a path of another length or an index beyond the tree (it ignored both). The benchmark
+  checks both. Tables above re-measured with the root 137 (LDE, `forward_msb`, FRI).
+  `Hashes::layer`, `open_msb`, `Tree::at_msb` and `natural` have no check of their own
+  here; they are exercised by a private repository's FRI test. A `Tree` does not record
+  whether it is indexed least- or most-significant bit first: the caller must know.
+  `merkle::commit` does not check that its columns are non-empty and of one shape.

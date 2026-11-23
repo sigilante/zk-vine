@@ -3,7 +3,7 @@
 #   VINE=path/to/vine (default: vine on PATH); RUNNER=path/to/zkvine-run
 #   (default: runner/target/release/zkvine-run).
 # Checks the FRI commit phase (evaluate, commit, fold by 16; Poseidon2 as an extrinsic)
-# against the Python reference: every round's root and the final coefficients. The
+# against the Python reference: every round's root and a checksum of the final coefficients. The
 # reference also checks the fold against the one a verifier computes from a row.
 set -eu
 VINE=${VINE:-vine}

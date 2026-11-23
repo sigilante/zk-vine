@@ -35,7 +35,8 @@ fn plain((d0, d1, d2, d3, d4, d5, d6, d7): (N32, N32, N32, N32, N32, N32, N32, N
 }
 
 /// Commits to two columns of 2^log_n rows with Poseidon2, opens row `index`, and checks
-/// the path, then the same path against a wrong row and a wrong index.
+/// the path, then the same path against a wrong row, a wrong index, an index
+/// beyond the tree that has the same low bits, and with the path cut short.
 /// `ref/merkle_ref.py` reproduces the output.
 pub fn main(&io: &IO) {
   let first = Tree::build(log_n, fn* (i: N32) { bb::to_mont(i * i + 1) });
@@ -46,8 +47,11 @@ pub fn main(&io: &IO) {
   let root = tree.root();
   let path = tree.open(index);
   let row = [bb::to_mont(index * index + 1), bb::to_mont(7 * index + 3)];
-  let good = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index, l(row), path, n) == root;
-  let wrong_row = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index, l([bb::to_mont(index * index + 2), bb::to_mont(7 * index + 3)]), path, n) == root;
-  let wrong_index = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index ^ 1, l(row), path, n) == root;
-  io.println("root {plain(root)}; path {path.len()}; {good} {wrong_row} {wrong_index}");
+  let good = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index, log_n, l(row), path, n) == Some(root);
+  let wrong_row = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index, log_n, l([bb::to_mont(index * index + 2), bb::to_mont(7 * index + 3)]), path, n) == Some(root);
+  let wrong_index = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index ^ 1, log_n, l(row), path, n) == Some(root);
+  let aliased = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index + (1 << log_n), log_n, l(row), path, n) == Some(root);
+  let (_, short) = path.split_at(1);
+  let wrong_length = merkle::root_of[(N32, N32, N32, N32, N32, N32, N32, N32), _](index, log_n, l(row), short, n) == Some(root);
+  io.println("root {plain(root)}; path {path.len()}; {good} {wrong_row} {wrong_index} {aliased} {wrong_length}");
 }

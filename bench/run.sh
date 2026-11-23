@@ -1,7 +1,8 @@
 #!/bin/sh
 # Usage: bench/run.sh [log_n ...]   (VINE=path/to/vine; default: vine on PATH)
-# Runs both NTT benchmarks at each size, checks each checksum against the Python
-# reference, and prints interactions, extrinsic calls, depth, breadth and heap.
+# Runs the three NTT benchmarks (list, tree, tree in natural-order layout) at each size,
+# checks each checksum against the Python reference, and prints interactions, extrinsic
+# calls, depth, breadth and heap.
 set -eu
 VINE=${VINE:-vine}
 cd "$(dirname "$0")/.."

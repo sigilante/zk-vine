@@ -3,7 +3,7 @@
 Zero-knowledge proving kernels written in [Vine](https://github.com/VineLang/vine), measured
 on the IVM in interactions, depth and breadth.
 
-State: an experiment. Two fields, an extension field, two NTTs, SHA-256 and Poseidon2 exist
+State: an experiment. Two fields, an extension field, three NTTs (one in natural-order layout), low-degree extension, a Merkle tree, the commit phase of FRI, SHA-256 and Poseidon2 exist
 and agree with their references.
 Nothing here is constant-time or reviewed, and nothing should be used to protect anything.
 
@@ -20,7 +20,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/sha256_ext.vi` | SHA-256 with the compression function as an extrinsic |
 | `zkvine/lde.vi` | Inverse transform and low-degree extension onto a shifted, larger domain, on trees |
 | `zkvine/fri.vi` | The prover's side of a FRI round with RISC Zero's parameters: evaluate, lay out the rows, fold by 16 |
-| `zkvine/merkle.vi` | Merkle tree over the rows of column trees: commit, open, verify; the hash is passed in |
+| `zkvine/merkle.vi` | Merkle tree over the rows of column trees: commit, open, and the root a path leads to; the digest type and both hashes are passed in |
 | `zkvine/input.vi` | Random access to the runner's input file, through extrinsics |
 | `zkvine/poseidon2.vi`, `poseidon2_ext.vi` | Poseidon2 over BabyBear (width 24), and the same with the permutation as an extrinsic |
 | `tools/gen_poseidon2.py` | Writes the Poseidon2 constants from the published `risc0-zkp` crate |
@@ -38,7 +38,10 @@ symlink of that repository at `runner/vine` and the Rust toolchain it pins
 (`nightly-2025-11-11`): see `runner/README.md`.
 
 ```sh
-VINE=/path/to/vine bench/run.sh 8 12 16      # both NTTs, checked against ref/ntt_ref.py
+VINE=/path/to/vine bench/run.sh 8 12 16      # the three NTTs, checked against ref/ntt_ref.py
+VINE=/path/to/vine bench/lde_check.sh 8 12   # inverse transform and low-degree extension
+VINE=/path/to/vine bench/merkle_check.sh     # Merkle tree (build runner/ first)
+VINE=/path/to/vine bench/fri_check.sh 9 13   # FRI commit phase (build runner/ first)
 vine run bench/field_check.vi --lib zkvine   # compare with: python3 ref/field_ref.py
 vine test tests/sha256_test.vi --lib zkvine  # the FIPS 180-4 vectors
 VINE=/path/to/vine bench/sha256_check.sh     # 131 lengths against hashlib, and the cost table
@@ -51,5 +54,6 @@ VINE=/path/to/vine bench/poseidon2_check.sh  # Poseidon2 in Vine and as an extri
 
 ## Result so far
 
-At n = 2¹⁶ the list NTT runs at depth 4,196,170 and breadth 22; the tree NTT at depth 1,321
-and breadth 45,142, with 38% fewer interactions. The table and its conditions are in `NOTES.md`.
+At n = 2¹⁶ the list NTT runs at depth 4,196,177 and breadth 22; the tree NTT at depth 1,317
+and breadth 45,230, with 38% fewer interactions (re-measured 2026-11-23, after the root of
+unity changed). The table and its conditions are in `NOTES.md`.

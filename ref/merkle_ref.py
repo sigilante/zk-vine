@@ -16,7 +16,7 @@ def line(log_n):
     n = 1 << log_n
     rows = [[(i * i + 1) % P, (7 * i + 3) % P] for i in range(n)]
     root = commit(rows)
-    return f"root {' '.join(map(str, root))}; path {log_n}; true false false"
+    return f"root {' '.join(map(str, root))}; path {log_n}; true false false false false"
 
 
 if __name__ == "__main__":

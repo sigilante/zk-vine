@@ -64,7 +64,8 @@ pub mod Hashes {
 
   /// The path for row `index` of a tree of depth `levels` over columns indexed
   /// most-significant bit first (natural order): the sibling at each level, from the top
-  /// down. The tree is not consumed.
+  /// down. `levels` must be the tree's depth and `index` below 2^levels. The tree is not
+  /// consumed.
   pub fn .open_msb[D*](&self: &Hashes[D], index: N32, levels: N32) -> List[D] {
     match &self {
       &Hashes::Leaf(_) { [] }
@@ -94,10 +95,24 @@ pub mod Hashes {
   }
 }
 
-/// The root that `path` (as `open` returns it) leads to from the row with digest `leaf`
-/// at `index`. The opening is good if this equals the committed root. A path of the wrong
-/// length for the tree leads to another root.
-pub fn root_of[D*, G*; fn G(D, D) -> D](index: N32, leaf: D, path: List[D], node: G) -> D {
+/// The root that `path` (as `open` returns it, for a tree indexed least-significant bit
+/// first) leads to from the row with digest `leaf` at `index`, in a tree of depth `depth`;
+/// nothing if the path is not `depth` long or the index is not below 2^depth. The opening
+/// is good if the result is the committed root.
+///
+/// The caller must know `depth` from elsewhere, not from the path. `commit` does not
+/// separate leaves from inner nodes: if `leaf` of some row can equal `node` of two
+/// digests, a shorter path could pass off an inner node as a row, and only the depth
+/// check here prevents it.
+pub fn root_of[D*, G*; fn G(D, D) -> D](index: N32, depth: N32, leaf: D, path: List[D], node: G) -> Option[D] {
+  if path.len() != depth or (depth < 32 and index >> depth != 0) {
+    None()
+  } else {
+    Some(climb(index, leaf, path, node))
+  }
+}
+
+fn climb[D*, G*; fn G(D, D) -> D](index: N32, leaf: D, path: List[D], node: G) -> D {
   let level = path.len();
   let digest = leaf;
   for sibling in path.reversed() {
