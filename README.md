@@ -23,6 +23,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/fri.vi` | The prover's side of a FRI round with RISC Zero's parameters: evaluate, lay out the rows, fold by 16 |
 | `zkvine/merkle.vi` | Merkle tree over the rows of column trees: commit, open, and the root a path leads to; the digest type and both hashes are passed in |
 | `zkvine/input.vi` | Random access to the runner's input file, through extrinsics |
+| `zkvine/poseidon2_rounds.vi` | The Poseidon2 rounds as straight-line code (generated) |
 | `zkvine/poseidon2.vi`, `poseidon2_ext.vi` | Poseidon2 over BabyBear (width 24), and the same with the permutation as an extrinsic |
 | `tools/gen_poseidon2.py` | Writes the Poseidon2 constants from the published `risc0-zkp` crate |
 | `runner/` | `zkvine-run`: the IVM with this repository's extrinsics added (Rust) |

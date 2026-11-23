@@ -36,9 +36,10 @@ fn zip(a: Tree, b: Tree) -> Tree {
 
 /// The quotient and the remainder of `poly` by x - z, for each z in turn: the quotient by
 /// the first is divided by the second, and so on. Returns the last quotient and every
-/// remainder (the first is `poly` at the first z). `levels` is the depth of the
-/// coefficient trees.
-pub fn quotient(Poly((c0, c1, c2, c3)), points: List[Ext4], levels: N32) -> (Poly, List[Ext4]) {
+/// remainder (the first is `poly` at the first z). The four coordinates must be trees of
+/// one shape.
+pub fn quotient(Poly((c0, c1, c2, c3)), points: List[Ext4]) -> (Poly, List[Ext4]) {
+  let levels = depth(&c0);
   let (m0, m1, m2, m3) = (reverse(c0), reverse(c1), reverse(c2), reverse(c3));
   let remainders = [];
   for z in points {
@@ -54,6 +55,14 @@ pub fn quotient(Poly((c0, c1, c2, c3)), points: List[Ext4], levels: N32) -> (Pol
     (m0, m1, m2, m3) = down(sums, Ext4::zero, powers);
   }
   (Poly((reverse(m0), reverse(m1), reverse(m2), reverse(m3))), remainders)
+}
+
+/// The depth of a tree, by its leftmost path. The tree is not consumed.
+fn depth(&tree: &Tree) -> N32 {
+  match &tree {
+    &Tree::Leaf(_) { 0 }
+    &Tree::Node(left, _) { 1 + depth(&left) }
+  }
 }
 
 /// The coefficients, with each inner node holding its right half's value at z.

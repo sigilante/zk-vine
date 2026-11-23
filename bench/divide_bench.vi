@@ -26,7 +26,6 @@ pub fn main(&io: &IO) {
   let (Poly((q0, q1, q2, q3)), remainders) = divide::quotient(
     Poly((coordinate(0), coordinate(1), coordinate(2), coordinate(3))),
     [z1, z2],
-    log_n,
   );
   let checksum = weigh(q0, 0) + weigh(q1, 1) + weigh(q2, 2) + weigh(q3, 3);
   let r1 = remainders.pop_front().or_use(Ext4::zero);
