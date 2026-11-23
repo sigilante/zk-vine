@@ -13,8 +13,9 @@ const r2: N32 = 1172168163;
 /// 2^32 mod p; the Montgomery form of one.
 pub const one: N32 = 268435454;
 
-/// A generator of the subgroup of order 2^27 (plain form): 31^15 mod p.
-pub const root_27: N32 = 440564289;
+/// A generator of the subgroup of order 2^27 (plain form): the one RISC Zero uses, so
+/// that a domain's points come in the same order as theirs.
+pub const root_27: N32 = 137;
 
 pub fn add(a: N32, b: N32) -> N32 {
   let s = a + b;

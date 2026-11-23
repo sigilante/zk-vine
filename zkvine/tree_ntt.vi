@@ -25,6 +25,38 @@ pub mod Tree {
     }
   }
 
+  /// The value at `index` of a tree of depth `levels` indexed most-significant bit first.
+  /// The tree is not consumed.
+  pub fn .at_msb(&self: &Tree, index: N32, levels: N32) -> N32 {
+    match &self {
+      &Tree::Leaf(x) { x }
+      &Tree::Node(l, r) {
+        if (index >> (levels - 1)) & 1 == 0 {
+          l.at_msb(index, levels - 1)
+        } else {
+          r.at_msb(index, levels - 1)
+        }
+      }
+    }
+  }
+
+  /// The values in index order, for a tree indexed least-significant bit first.
+  pub fn .natural(self: Tree) -> List[N32] {
+    match self {
+      Tree::Leaf(x) { [x] }
+      Tree::Node(l, r) {
+        let evens = l.natural();
+        let odds = r.natural();
+        let out = [];
+        for even in evens {
+          out.push_back(even);
+          out.push_back(odds.pop_front().or_use(0));
+        }
+        out
+      }
+    }
+  }
+
   /// The sum over all indices `i` of `f(i, value)`, wrapping.
   pub fn .sum_indexed[F*; fn F(N32, N32) -> N32](self: Tree, f: F) -> N32 {
     sum_from(self, 0, 0, f)

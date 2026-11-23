@@ -47,6 +47,37 @@ pub mod Hashes {
     }
   }
 
+  /// The digests `depth` levels down, left to right (fewer levels if the tree is
+  /// shallower). The tree is not consumed.
+  pub fn .layer[D*](&self: &Hashes[D], depth: N32) -> List[D] {
+    match &self {
+      &Hashes::Leaf(digest) { [digest] }
+      &Hashes::Node(digest, left, right) {
+        if depth == 0 {
+          [digest]
+        } else {
+          left.layer(depth - 1) ++ right.layer(depth - 1)
+        }
+      }
+    }
+  }
+
+  /// The path for row `index` of a tree of depth `levels` over columns indexed
+  /// most-significant bit first (natural order): the sibling at each level, from the top
+  /// down. The tree is not consumed.
+  pub fn .open_msb[D*](&self: &Hashes[D], index: N32, levels: N32) -> List[D] {
+    match &self {
+      &Hashes::Leaf(_) { [] }
+      &Hashes::Node(_, left, right) {
+        if (index >> (levels - 1)) & 1 == 0 {
+          [right.root()] ++ left.open_msb(index, levels - 1)
+        } else {
+          [left.root()] ++ right.open_msb(index, levels - 1)
+        }
+      }
+    }
+  }
+
   /// The path for row `index`: the digest of the sibling at each level, from the top
   /// down. The tree is not consumed.
   pub fn .open[D*](&self: &Hashes[D], index: N32) -> List[D] {

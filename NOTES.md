@@ -322,3 +322,7 @@ Out of scope here:
 - 2026-11-23: Merkle tree made generic in the digest; tuple digests and a direct two-digest hash.
 - 2026-11-23: `forward_msb` added.
 - 2026-11-23: `fri.vi`: the commit phase of FRI in RISC Zero's layout.
+- 2026-11-23: `babybear::root_27` is now 137, RISC Zero's generator of the subgroup of order
+  2^27 (it was 31^15), so that a domain's points come in their order. Found when a seal in
+  their layout was refused by a verifier for it: the same set of points, in another order.
+  Also `Tree::at_msb`, `Tree::natural`, `Hashes::layer`, `Hashes::open_msb`.

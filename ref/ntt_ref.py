@@ -3,7 +3,8 @@
 import sys
 
 P = 15 * 2**27 + 1
-ROOT_27 = pow(31, 15, P)
+ROOT_27 = 137  # RISC Zero's generator of the subgroup of order 2^27
+assert pow(ROOT_27, 1 << 27, P) == 1 and pow(ROOT_27, 1 << 26, P) == P - 1
 
 
 def ntt(a, w):
