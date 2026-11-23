@@ -25,7 +25,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/input.vi` | Random access to the runner's input file, through extrinsics |
 | `zkvine/poseidon2_rounds.vi` | The Poseidon2 rounds as straight-line code (generated) |
 | `zkvine/poseidon2.vi`, `poseidon2_ext.vi` | Poseidon2 over BabyBear (width 24), and the same with the permutation as an extrinsic |
-| `tools/gen_poseidon2.py` | Writes the Poseidon2 constants from the published `risc0-zkp` crate |
+| `tools/gen_poseidon2.py` | Writes the Poseidon2 constants, and the rounds as straight-line Vine, from the published `risc0-zkp` crate |
 | `runner/` | `zkvine-run`: the IVM with this repository's extrinsics added (Rust) |
 | `tests/` | Tests run by `vine test` |
 | `bench/` | Benchmark programs and `run.sh` |

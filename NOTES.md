@@ -176,7 +176,11 @@ Checks, all passing:
 | In Vine | 87,193 | 30,330 | 12,524 |
 | As an extrinsic | 461 | 149 | 73 |
 
-A permutation in Vine is about 1,350 field multiplications on lists of 24. Like `compress`,
+(Measured with the cells in lists, as first written. Since 2026-11-23 the rounds are
+straight-line code and a permutation in Vine is 42,469 interactions, 4,212 deep: see
+"Poseidon2 without lists".)
+
+A permutation in Vine is about 1,350 field multiplications; it was written on lists of 24. Like `compress`,
 `permute` waits for its input before building its rounds.
 
 ## Random-access input, 2026-11-22
@@ -272,6 +276,8 @@ root as a stand-in for a transcript. Poseidon2 as an extrinsic, `--breadth-first
 Not written: the transcript, the final polynomial's commitment, the queries (rows and
 truncated paths), and the seal's word order. Not yet judged by a RISC Zero verifier: the
 roots agree with our own reference only.
+(Since written, with the layers above FRI, in a private repository that uses this one;
+the seals made there have been compared with RISC Zero's own.)
 
 ## Division by x - z as a scan, 2026-11-23
 
@@ -301,7 +307,7 @@ the value). Both divisions and the evaluation together, `--breadth-first`:
 
 Profiled by stopping the permutation after each stage (a scratch copy with a `stage`
 switch). Per permutation, with lists: the first matrix 1,700 interactions; each full round
-4,665; each of the 21 partial rounds 2,294; 87,190 in all. A partial round's arithmetic
+4,665; each of the 21 partial rounds 2,294; 87,190 in all by this method (87,193 in the table). A partial round's arithmetic
 is about 925 (one S-box, a sum of 24, 24 multiplications by the diagonal, 24 additions),
 so more than half its cost was popping, pushing and walking lists, and instantiating the
 table of constants each round.
@@ -317,8 +323,10 @@ place, the sum of 24 as a tree. `poseidon2::permute` converts its list once at e
 
 That is about 2.1 interactions per word operation, the ratio of the single operations
 measured by `bench/atoms.sh`: what is left is the arithmetic. The published vectors and
-`bench/poseidon2_check.sh` pass. Programs that hash with Poseidon2 in Vine cost about half
-what the tables above this section say (those tables were not re-measured).
+`bench/poseidon2_check.sh` pass. Programs that hash with Poseidon2 in Vine (the "vine" rows of the
+Merkle table above, and anything built on them) now cost about half what was recorded;
+those rows were not re-measured. Nor was the division table, which moved by under 0.01%
+when `quotient` began finding the depth itself.
 
 ## Not done
 
@@ -328,7 +336,6 @@ what the tables above this section say (those tables were not re-measured).
   `field_mul` extrinsic.
 - Edge cases of the base-field code beyond the one pseudo-random sequence (0, p − 1, and so on).
 - A faster base-field inverse than exponentiation.
-- The rest of FRI (transcript, queries, seal order), then the layers above it.
 - SHA-256 over a tree or array of bytes instead of a `List`.
 - A licence.
 
@@ -389,3 +396,4 @@ Out of scope here:
 - 2026-11-23: `divide.vi`: division by x - z as a scan, and evaluation at a point (branch `deep-division`).
 - 2026-11-23: Poseidon2 rounds generated as straight-line code: 42,469 interactions per permutation, from 87,193.
 - 2026-11-23, after review (Gnome): `divide::quotient` finds the trees' depth itself; passing a wrong `levels` had given a wrong quotient with no error. Every probe of `quotient`, `evaluate` and `reverse` at the edges (no points, a zero point, a repeated point, depth 0 and 1, an exactly divisible polynomial) agreed with an independent Python model.
+- 2026-11-23, after review (Angel): notes marked where later work superseded them. For the "search limit reached ... Fork[?]" error on generic calls, the Vine maintainers' advice is to drop the `*` from the type parameter and list `Fork[T], Drop[T]` after the `fn` bound.

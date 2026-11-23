@@ -1,10 +1,9 @@
 
 /// Poseidon2 over BabyBear: the permutation on 24 field elements (8 full rounds, 21
-/// partial rounds, S-box x^7) and the sponge built on it (rate 16, output 8), with the
-/// parameters in `poseidon2_constants`.
+/// partial rounds, S-box x^7) and the sponge built on it (rate 16, output 8). The rounds,
+/// with their constants, are in `poseidon2_rounds` (generated).
 ///
 /// Elements are in Montgomery form, as in `babybear`.
-
 
 pub const width: N32 = 24;
 pub const rate: N32 = 16;

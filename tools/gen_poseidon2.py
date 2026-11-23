@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Writes the Poseidon2 constants for the three implementations in this repository:
-zkvine/poseidon2_constants.vi, runner/src/poseidon2_constants.rs, ref/poseidon2_constants.py.
+"""Writes the Poseidon2 constants for the three implementations in this repository
+(zkvine/poseidon2_constants.vi, runner/src/poseidon2_constants.rs,
+ref/poseidon2_constants.py), and the permutation itself as straight-line Vine with the
+constants in place (zkvine/poseidon2_rounds.vi), which is what the Vine code uses.
 
 The parameters are those of RISC Zero's Poseidon2 over BabyBear (width 24, 8 full and 21
 partial rounds, S-box x^7), read from the published `risc0-zkp` crate, version 3.0.6
