@@ -90,4 +90,99 @@ LAST_FULL = {last}
 
 DIAGONAL = {diag}
 ''')
+
+# The permutation as straight-line Vine: 24 named cells, constants written in place, one
+# function per round. Lists (popping, pushing, walking a table of constants) cost more
+# than the arithmetic did.
+T = "(" + ", ".join(["N32"] * 24) + ")"
+cells = lambda p: "(" + ", ".join(f"{p}{i}" for i in range(24)) + ")"
+
+
+def tree_sum(names):
+    lines, level, n = [], list(names), 0
+    while len(level) > 1:
+        nxt = []
+        for i in range(0, len(level) - 1, 2):
+            lines.append(f"  let s{n} = bb::add({level[i]}, {level[i + 1]});")
+            nxt.append(f"s{n}")
+            n += 1
+        if len(level) % 2:
+            nxt.append(level[-1])
+        level = nxt
+    return lines, level[0]
+
+
+def external_fn():
+    body = []
+    for i in range(6):
+        x = [f"x{4 * i + j}" for j in range(4)]
+        t = lambda k: f"t{i}_{k}"
+        body += [
+            f"  let {t(0)} = bb::add({x[0]}, {x[1]});",
+            f"  let {t(1)} = bb::add({x[2]}, {x[3]});",
+            f"  let {t(2)} = bb::add(bb::add({x[1]}, {x[1]}), {t(1)});",
+            f"  let {t(3)} = bb::add(bb::add({x[3]}, {x[3]}), {t(0)});",
+            f"  let {t(4)} = bb::add(double(double({t(1)})), {t(3)});",
+            f"  let {t(5)} = bb::add(double(double({t(0)})), {t(2)});",
+            f"  let y{4 * i} = bb::add({t(3)}, {t(5)});",
+            f"  let y{4 * i + 1} = {t(5)};",
+            f"  let y{4 * i + 2} = bb::add({t(2)}, {t(4)});",
+            f"  let y{4 * i + 3} = {t(4)};",
+        ]
+    for j in range(4):
+        col = [f"y{4 * i + j}" for i in range(6)]
+        body += [f"  let u{j}_0 = bb::add({col[0]}, {col[1]});", f"  let u{j}_1 = bb::add({col[2]}, {col[3]});",
+                 f"  let u{j}_2 = bb::add({col[4]}, {col[5]});", f"  let w{j} = bb::add(bb::add(u{j}_0, u{j}_1), u{j}_2);"]
+    out = ", ".join(f"bb::add(y{i}, w{i % 4})" for i in range(24))
+    return f"fn external({cells('x')}: {T}) -> {T} {{\n" + "\n".join(body) + f"\n  ({out})\n}}\n"
+
+
+def full_fn(name, constants):
+    body = [f"  let a{i} = sbox(bb::add(c{i}, {k}));" for i, k in enumerate(constants)]
+    return f"fn {name}({cells('c')}: {T}) -> {T} {{\n" + "\n".join(body) + f"\n  external({cells('a')})\n}}\n"
+
+
+def partial_fn(name, constant, diagonal):
+    body = [f"  let h = sbox(bb::add(c0, {constant}));"]
+    sums, total = tree_sum(["h"] + [f"c{i}" for i in range(1, 24)])
+    body += sums
+    out = ", ".join(f"bb::add({total}, bb::mul({d}, {'h' if i == 0 else f'c{i}'}))" for i, d in enumerate(diagonal))
+    return f"fn {name}({cells('c')}: {T}) -> {T} {{\n" + "\n".join(body) + f"\n  ({out})\n}}\n"
+
+
+mfirst, mpartial, mlast, mdiag = mont(first), mont(partial), mont(last), mont(diag)
+names = [f"full_{r}" for r in range(4)] + [f"partial_{r}" for r in range(21)] + [f"full_{r}" for r in range(4, 8)]
+functions = [external_fn()]
+functions += [full_fn(f"full_{r}", mfirst[24 * r:24 * r + 24]) for r in range(4)]
+functions += [partial_fn(f"partial_{r}", mpartial[r], mdiag) for r in range(21)]
+functions += [full_fn(f"full_{r + 4}", mlast[24 * r:24 * r + 24]) for r in range(4)]
+steps = "\n".join(f"  let c = {name}(c);" for name in names)
+open(os.path.join(ROOT, "zkvine/poseidon2_rounds.vi"), "w").write(f'''
+/// The Poseidon2 permutation over BabyBear, width 24, as straight-line code on 24 named
+/// cells: one function per round, with the round's constants written in place.
+/// {note}
+///
+/// Elements are in Montgomery form and must be below p.
+
+use #zkvine::babybear as bb;
+
+/// The permutation.
+pub fn permute(c: {T}) -> {T} {{
+  let c = external(c);
+{steps}
+  c
+}}
+
+fn sbox(x: N32) -> N32 {{
+  let x2 = bb::mul(x, x);
+  let x4 = bb::mul(x2, x2);
+  bb::mul(bb::mul(x4, x2), x)
+}}
+
+fn double(x: N32) -> N32 {{
+  bb::add(x, x)
+}}
+
+''' + "\n".join(functions))
+print("wrote zkvine/poseidon2_rounds.vi: the permutation as straight-line code")
 print("wrote the Poseidon2 constants: 96 + 21 + 96 round constants, 24 diagonal entries")

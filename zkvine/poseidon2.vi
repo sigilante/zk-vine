@@ -5,8 +5,6 @@
 ///
 /// Elements are in Montgomery form, as in `babybear`.
 
-use #zkvine::babybear as bb;
-use #zkvine::poseidon2_constants as constants;
 
 pub const width: N32 = 24;
 pub const rate: N32 = 16;
@@ -27,80 +25,41 @@ pub fn permute(cells: List[N32]) -> List[N32] {
   }
 }
 
+/// The rounds are straight-line code on 24 named cells (`poseidon2_rounds`, generated):
+/// written with lists they cost about twice as much, most of it not arithmetic.
 fn rounds(cells: List[N32]) -> List[N32] {
-  cells = external(cells);
-  let first = constants::first_full;
-  for _ in 0..4 {
-    cells = full_round(cells, &first);
-  }
-  for constant in constants::partial {
-    cells = partial_round(cells, constant);
-  }
-  let last = constants::last_full;
-  for _ in 0..4 {
-    cells = full_round(cells, &last);
-  }
-  cells
+  let c0 = take(&cells);
+  let c1 = take(&cells);
+  let c2 = take(&cells);
+  let c3 = take(&cells);
+  let c4 = take(&cells);
+  let c5 = take(&cells);
+  let c6 = take(&cells);
+  let c7 = take(&cells);
+  let c8 = take(&cells);
+  let c9 = take(&cells);
+  let c10 = take(&cells);
+  let c11 = take(&cells);
+  let c12 = take(&cells);
+  let c13 = take(&cells);
+  let c14 = take(&cells);
+  let c15 = take(&cells);
+  let c16 = take(&cells);
+  let c17 = take(&cells);
+  let c18 = take(&cells);
+  let c19 = take(&cells);
+  let c20 = take(&cells);
+  let c21 = take(&cells);
+  let c22 = take(&cells);
+  let c23 = take(&cells);
+  let (d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15, d16, d17, d18, d19, d20, d21, d22, d23) = #zkvine::poseidon2_rounds::permute((
+    c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23,
+  ));
+  [d0, d1, d2, d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13, d14, d15, d16, d17, d18, d19, d20, d21, d22, d23]
 }
 
-fn sbox(x: N32) -> N32 {
-  let x2 = bb::mul(x, x);
-  let x4 = bb::mul(x2, x2);
-  bb::mul(bb::mul(x4, x2), x)
-}
-
-fn full_round(cells: List[N32], &constants: &List[N32]) -> List[N32] {
-  let out = [];
-  for cell in cells {
-    out.push_back(sbox(bb::add(cell, constants.pop_front().or_use(0))));
-  }
-  external(out)
-}
-
-fn partial_round(cells: List[N32], constant: N32) -> List[N32] {
-  let head = sbox(bb::add(cells.pop_front().or_use(0), constant));
-  cells.push_front(head);
-  let sum = 0;
-  for &cell in &cells {
-    sum = bb::add(sum, cell);
-  }
-  let diagonal = constants::diagonal;
-  let out = [];
-  for cell in cells {
-    out.push_back(bb::add(sum, bb::mul(diagonal.pop_front().or_use(0), cell)));
-  }
-  out
-}
-
-/// The external matrix: a 4-by-4 block on each group of four cells, then each cell
-/// gains the sum of the cells in its position across the groups.
-fn external(cells: List[N32]) -> List[N32] {
-  let blocks = [];
-  let (s0, s1, s2, s3) = (0, 0, 0, 0);
-  while cells.len() != 0 {
-    let x0 = cells.pop_front().or_use(0);
-    let x1 = cells.pop_front().or_use(0);
-    let x2 = cells.pop_front().or_use(0);
-    let x3 = cells.pop_front().or_use(0);
-    let t0 = bb::add(x0, x1);
-    let t1 = bb::add(x2, x3);
-    let t2 = bb::add(bb::add(x1, x1), t1);
-    let t3 = bb::add(bb::add(x3, x3), t0);
-    let t4 = bb::add(double(double(t1)), t3);
-    let t5 = bb::add(double(double(t0)), t2);
-    let (y0, y1, y2, y3) = (bb::add(t3, t5), t5, bb::add(t2, t4), t4);
-    (s0, s1, s2, s3) = (bb::add(s0, y0), bb::add(s1, y1), bb::add(s2, y2), bb::add(s3, y3));
-    blocks.push_back((y0, y1, y2, y3));
-  }
-  let out = [];
-  for (y0, y1, y2, y3) in blocks {
-    out ++= [bb::add(y0, s0), bb::add(y1, s1), bb::add(y2, s2), bb::add(y3, s3)];
-  }
-  out
-}
-
-fn double(x: N32) -> N32 {
-  bb::add(x, x)
+fn take(&cells: &List[N32]) -> N32 {
+  cells.pop_front().or_use(0)
 }
 
 /// The sponge without padding: each 16 elements overwrite the rate and are followed by a
