@@ -19,6 +19,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/sha256.vi` | SHA-256 (FIPS 180-4): the compression function and the hash of a byte list |
 | `zkvine/sha256_ext.vi` | SHA-256 with the compression function as an extrinsic |
 | `zkvine/lde.vi` | Inverse transform and low-degree extension onto a shifted, larger domain, on trees |
+| `zkvine/fri.vi` | The prover's side of a FRI round with RISC Zero's parameters: evaluate, lay out the rows, fold by 16 |
 | `zkvine/merkle.vi` | Merkle tree over the rows of column trees: commit, open, verify; the hash is passed in |
 | `zkvine/input.vi` | Random access to the runner's input file, through extrinsics |
 | `zkvine/poseidon2.vi`, `poseidon2_ext.vi` | Poseidon2 over BabyBear (width 24), and the same with the permutation as an extrinsic |

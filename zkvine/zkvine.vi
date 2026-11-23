@@ -12,3 +12,4 @@ pub mod poseidon2_ext;
 pub mod input;
 pub mod lde;
 pub mod merkle;
+pub mod fri;

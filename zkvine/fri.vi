@@ -1,0 +1,123 @@
+
+use #zkvine::babybear as bb;
+use #zkvine::ext4::Ext4;
+use #zkvine::{lde, tree_ntt::{Tree, forward_msb}};
+
+/// The prover's side of a FRI round with RISC Zero's parameters and layout: fold by 16,
+/// blowup 4, a round's Merkle rows holding one coset of 16 extension values, coordinate by
+/// coordinate. The transcript is the caller's: `fold` takes the round's mix.
+///
+/// A polynomial is kept as coefficients throughout, so a fold is a sum of 16 subtrees and
+/// no interpolation is done.
+
+pub const fold_bits: N32 = 4;
+pub const blowup_bits: N32 = 2;
+
+/// A polynomial over the extension field: its four coordinates as coefficient trees of one
+/// depth, indexed least-significant bit first, values in Montgomery form.
+pub struct* Poly(pub (Tree, Tree, Tree, Tree));
+
+/// The values of the polynomial on the domain of 4 * 2^levels points (the powers of the
+/// root of that order, with no shift), each coordinate a tree in natural-order layout.
+/// `levels` is the depth of the coefficient trees.
+pub fn evaluate(Poly((c0, c1, c2, c3)), levels: N32) -> Poly {
+  Poly((values(c0, levels), values(c1, levels), values(c2, levels), values(c3, levels)))
+}
+
+fn values(coefficients: Tree, levels: N32) -> Tree {
+  let all = levels + blowup_bits;
+  forward_msb(lde::pad(coefficients, blowup_bits), bb::root(all), all)
+}
+
+/// The columns of the round's Merkle tree, for values as `evaluate` returns them: row g
+/// holds the 16 values at g + i * (domain / 16), column j * 16 + i being coordinate j of
+/// value i. Pass them to `merkle::commit`.
+pub fn columns(Poly((v0, v1, v2, v3))) -> List[Tree] {
+  subtrees(v0, fold_bits) ++ subtrees(v1, fold_bits) ++ subtrees(v2, fold_bits) ++ subtrees(v3, fold_bits)
+}
+
+/// The subtrees `depth` levels down, left to right.
+pub fn subtrees(tree: Tree, depth: N32) -> List[Tree] {
+  if depth == 0 {
+    [tree]
+  } else {
+    match tree {
+      Tree::Leaf(x) { [Tree::Leaf(x)] }
+      Tree::Node(l, r) { subtrees(l, depth - 1) ++ subtrees(r, depth - 1) }
+    }
+  }
+}
+
+/// The fold by 16 with `mix`: coefficient k of the result is the sum over j below 16 of
+/// mix^j times coefficient 16 k + j. The result is 4 levels shallower.
+pub fn fold(Poly((c0, c1, c2, c3)), mix: Ext4) -> Poly {
+  // Coefficients 16 k + j are subtree j of 16, met left to right in bit-reversed order
+  // of j, since the trees are indexed least-significant bit first.
+  let natural = [];
+  let power = Ext4::one;
+  for _ in 0..16 {
+    natural.push_back(power);
+    power = power.mul(mix);
+  }
+  let powers = [];
+  for j in [0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15] {
+    powers.push_back(natural.get(j).or_use(Ext4::zero));
+  }
+  let (r0, r1, r2, r3) = combine(
+    subtrees(c0, fold_bits),
+    subtrees(c1, fold_bits),
+    subtrees(c2, fold_bits),
+    subtrees(c3, fold_bits),
+    powers,
+  );
+  Poly((r0, r1, r2, r3))
+}
+
+/// At every position, the sum over the trees of power times value, the four lists being
+/// the coordinates.
+fn combine(c0: List[Tree], c1: List[Tree], c2: List[Tree], c3: List[Tree], powers: List[Ext4]) -> (
+  Tree,
+  Tree,
+  Tree,
+  Tree,
+) {
+  let (x0, l0, r0) = split(c0);
+  let (x1, l1, r1) = split(c1);
+  let (x2, l2, r2) = split(c2);
+  let (x3, l3, r3) = split(c3);
+  if l0.len() == 0 {
+    let total = Ext4::zero;
+    for power in powers {
+      let value = Ext4((
+        x0.pop_front().or_use(0),
+        x1.pop_front().or_use(0),
+        x2.pop_front().or_use(0),
+        x3.pop_front().or_use(0),
+      ));
+      total = total.add(power.mul(value));
+    }
+    let Ext4((t0, t1, t2, t3)) = total;
+    (Tree::Leaf(t0), Tree::Leaf(t1), Tree::Leaf(t2), Tree::Leaf(t3))
+  } else {
+    let (a0, a1, a2, a3) = combine(l0, l1, l2, l3, powers);
+    let (b0, b1, b2, b3) = combine(r0, r1, r2, r3, powers);
+    (Tree::Node(a0, b0), Tree::Node(a1, b1), Tree::Node(a2, b2), Tree::Node(a3, b3))
+  }
+}
+
+/// The values of the leaves among `trees`, and the left and right children of the rest.
+fn split(trees: List[Tree]) -> (List[N32], List[Tree], List[Tree]) {
+  let values = [];
+  let lefts = [];
+  let rights = [];
+  for tree in trees {
+    match tree {
+      Tree::Leaf(x) { values.push_back(x); }
+      Tree::Node(l, r) {
+        lefts.push_back(l);
+        rights.push_back(r);
+      }
+    }
+  }
+  (values, lefts, rights)
+}

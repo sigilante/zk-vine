@@ -1,0 +1,34 @@
+
+use #zkvine::{babybear as bb, ext4::Ext4, fri::{Poly, evaluate, columns, fold}, merkle, poseidon2_ext, tree_ntt::Tree};
+
+#[configurable]
+const log_n: N32 = 9;
+
+fn coordinate(j: N32) -> Tree {
+  Tree::build(log_n, fn* (i: N32) { bb::to_mont(i * i + 3 * j + 1) })
+}
+
+fn weigh(tree: Tree, j: N32) -> N32 {
+  tree.sum_indexed(fn* (i: N32, x: N32) { bb::from_mont(x) * (i + 1) * (j + 1) })
+}
+
+/// The commit phase of FRI on a polynomial of 2^log_n extension coefficients: each round
+/// evaluates, commits (Poseidon2 as an extrinsic) and folds by 16, until 256 coefficients
+/// or fewer are left. The mix of a round is taken from its root (its first four elements),
+/// standing in for a transcript. Prints each root and a checksum of the final
+/// coefficients; `ref/fri_ref.py` reproduces the output.
+pub fn main(&io: &IO) {
+  let poly = Poly((coordinate(0), coordinate(1), coordinate(2), coordinate(3)));
+  let levels = log_n;
+  let leaf = fn* (row: List[N32]) { poseidon2_ext::digest(row) };
+  let node = fn* (a: (N32, N32, N32, N32, N32, N32, N32, N32), b: (N32, N32, N32, N32, N32, N32, N32, N32)) { poseidon2_ext::compress(a, b) };
+  while levels > 8 {
+    let tree: merkle::Hashes[(N32, N32, N32, N32, N32, N32, N32, N32)] = merkle::commit[(N32, N32, N32, N32, N32, N32, N32, N32), _, _](columns(evaluate(poly, levels)), leaf, node);
+    let (d0, d1, d2, d3, d4, d5, d6, d7) = tree.root();
+    io.println("root {bb::from_mont(d0)} {bb::from_mont(d1)} {bb::from_mont(d2)} {bb::from_mont(d3)} {bb::from_mont(d4)} {bb::from_mont(d5)} {bb::from_mont(d6)} {bb::from_mont(d7)}");
+    poly = fold(poly, Ext4((d0, d1, d2, d3)));
+    levels -= 4;
+  }
+  let Poly((c0, c1, c2, c3)) = poly;
+  io.println("final {1 << levels} coefficients; checksum {weigh(c0, 0) + weigh(c1, 1) + weigh(c2, 2) + weigh(c3, 3)}");
+}

@@ -242,6 +242,31 @@ differ in the top k bits are one position in each of the 2^k subtrees k levels d
 `bench/run.sh` against the same reference: at 2^12, 3,233,794 interactions against
 2,870,900 for `forward`, depth 1,213 against 1,212.
 
+## FRI commit phase, 2026-11-23
+
+`fri.vi` follows RISC Zero's parameters and layout (fold 16, blowup 4, a Merkle row holding
+one coset of 16 extension values coordinate by coordinate). The polynomial stays in
+coefficient form: a fold by 16 with mix m sends coefficient 16k + j to m^j times it, summed
+into coefficient k, and coefficients 16k + j for fixed j are one subtree four levels down
+a least-significant-bit-first tree. So a fold is a sum of 16 subtrees, with no
+interpolation. Each round evaluates with `forward_msb`, and the 16 subtrees four levels
+down each coordinate's values are the columns for `merkle::commit`.
+
+`bench/fri_check.sh` compares every round's root and the final coefficients with
+`ref/fri_ref.py`, which also checks the coefficient fold against the fold a verifier
+computes from a row (interpolate 16 values, evaluate at mix / x). The mix is taken from the
+root as a stand-in for a transcript. Poseidon2 as an extrinsic, `--breadth-first`:
+
+| Coefficients | Rounds | Interactions | Depth | Breadth |
+|---|---|---|---|---|
+| 2^9 | 1 | 7,078,551 | 9,687 | 730 |
+| 2^13 | 2 | 149,080,514 | 14,940 | 9,978 |
+| 2^14 | 2 | 313,573,924 | 15,946 | 19,664 |
+
+Not written: the transcript, the final polynomial's commitment, the queries (rows and
+truncated paths), and the seal's word order. Not yet judged by a RISC Zero verifier: the
+roots agree with our own reference only.
+
 ## Not done
 
 - An M31 transform: M31 has no large power-of-two subgroup, so it needs the circle-group
@@ -250,7 +275,7 @@ differ in the top k bits are one position in each of the 2^k subtrees k levels d
   `field_mul` extrinsic.
 - Edge cases of the base-field code beyond the one pseudo-random sequence (0, p − 1, and so on).
 - A faster base-field inverse than exponentiation.
-- A proof system on top of these: FRI is the next piece; its design is open.
+- The rest of FRI (transcript, queries, seal order), then the layers above it.
 - SHA-256 over a tree or array of bytes instead of a `List`.
 - A licence.
 
@@ -296,3 +321,4 @@ Out of scope here:
 - 2026-11-23: `lde.vi` and `merkle.vi` added (branch `prover-layers`).
 - 2026-11-23: Merkle tree made generic in the digest; tuple digests and a direct two-digest hash.
 - 2026-11-23: `forward_msb` added.
+- 2026-11-23: `fri.vi`: the commit phase of FRI in RISC Zero's layout.
