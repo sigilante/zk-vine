@@ -1,0 +1,111 @@
+
+use #zkvine::ext4::Ext4;
+use #zkvine::fri::Poly;
+use #zkvine::tree_ntt::Tree;
+
+/// Division of a polynomial by x - z, and evaluation at a point, as wide computations.
+///
+/// Synthetic division gives each coefficient of the quotient from the one above it, a
+/// chain as long as the polynomial. Here it is a scan over a tree: quotient coefficient i
+/// is the value at z of the coefficients above i (taken as a polynomial with p[i + 1] as
+/// its constant term). One pass up the tree finds each right half's value at z; one pass
+/// down hands each half the value of everything above it. About two multiplications per
+/// coefficient, and a depth of twice the tree's.
+///
+/// The scan needs coefficients in index order (a tree indexed most-significant bit
+/// first); polynomials elsewhere in this library are indexed least-significant bit first,
+/// so `quotient` reorders on the way in and out.
+
+/// The bit-reversal of a tree's leaves: a tree indexed least-significant bit first
+/// becomes the same values indexed most-significant bit first, and back.
+pub fn reverse(tree: Tree) -> Tree {
+  match tree {
+    Tree::Leaf(x) { Tree::Leaf(x) }
+    Tree::Node(even, odd) { zip(reverse(even), reverse(odd)) }
+  }
+}
+
+/// The tree whose leaves are those of `a` and `b` alternately.
+fn zip(a: Tree, b: Tree) -> Tree {
+  match (a, b) {
+    (Tree::Leaf(x), Tree::Leaf(y)) { Tree::Node(Tree::Leaf(x), Tree::Leaf(y)) }
+    (Tree::Node(a0, a1), Tree::Node(b0, b1)) { Tree::Node(zip(a0, b0), zip(a1, b1)) }
+    _ { debug::error("zip: trees of different shapes") }
+  }
+}
+
+/// The quotient and the remainder of `poly` by x - z, for each z in turn: the quotient by
+/// the first is divided by the second, and so on. Returns the last quotient and every
+/// remainder (the first is `poly` at the first z). `levels` is the depth of the
+/// coefficient trees.
+pub fn quotient(Poly((c0, c1, c2, c3)), points: List[Ext4], levels: N32) -> (Poly, List[Ext4]) {
+  let (m0, m1, m2, m3) = (reverse(c0), reverse(c1), reverse(c2), reverse(c3));
+  let remainders = [];
+  for z in points {
+    // powers: z^(n/2), ..., z^2, z, the size of a half at each level from the top.
+    let powers = [];
+    let power = z;
+    for _ in 0..levels {
+      powers.push_front(power);
+      power = power.mul(power);
+    }
+    let (sums, value) = up(m0, m1, m2, m3, powers);
+    remainders.push_back(value);
+    (m0, m1, m2, m3) = down(sums, Ext4::zero, powers);
+  }
+  (Poly((reverse(m0), reverse(m1), reverse(m2), reverse(m3))), remainders)
+}
+
+/// The coefficients, with each inner node holding its right half's value at z.
+enum* Sums {
+  Leaf(Ext4),
+  Node(Ext4, Sums, Sums),
+}
+
+/// The annotated tree, and the value at z of the polynomial with these coefficients.
+fn up(c0: Tree, c1: Tree, c2: Tree, c3: Tree, powers: List[Ext4]) -> (Sums, Ext4) {
+  match (c0, c1, c2, c3) {
+    (Tree::Leaf(a0), Tree::Leaf(a1), Tree::Leaf(a2), Tree::Leaf(a3)) {
+      let value = Ext4((a0, a1, a2, a3));
+      (Sums::Leaf(value), value)
+    }
+    (Tree::Node(l0, r0), Tree::Node(l1, r1), Tree::Node(l2, r2), Tree::Node(l3, r3)) {
+      let half = powers.pop_front().or_use(Ext4::one);
+      let (left, low) = up(l0, l1, l2, l3, powers);
+      let (right, high) = up(r0, r1, r2, r3, powers);
+      (Sums::Node(high, left, right), low.add(half.mul(high)))
+    }
+    _ { debug::error("divide: coordinates of different shapes") }
+  }
+}
+
+/// The quotient's coefficients. `above` is the value at z of the coefficients above this
+/// subtree.
+fn down(sums: Sums, above: Ext4, powers: List[Ext4]) -> (Tree, Tree, Tree, Tree) {
+  match sums {
+    Sums::Leaf(_) {
+      let Ext4((q0, q1, q2, q3)) = above;
+      (Tree::Leaf(q0), Tree::Leaf(q1), Tree::Leaf(q2), Tree::Leaf(q3))
+    }
+    Sums::Node(high, left, right) {
+      let half = powers.pop_front().or_use(Ext4::one);
+      let (l0, l1, l2, l3) = down(left, high.add(half.mul(above)), powers);
+      let (r0, r1, r2, r3) = down(right, above, powers);
+      (Tree::Node(l0, r0), Tree::Node(l1, r1), Tree::Node(l2, r2), Tree::Node(l3, r3))
+    }
+  }
+}
+
+/// The value at `x` of the polynomial with base-field coefficients `tree`, indexed
+/// least-significant bit first: the even part at x^2 plus x times the odd part at x^2.
+/// One multiplication per inner node, and a depth of the tree's.
+pub fn evaluate(tree: Tree, x: Ext4) -> Ext4 {
+  match tree {
+    Tree::Leaf(c) { Ext4::from_base(c) }
+    Tree::Node(Tree::Leaf(a), Tree::Leaf(b)) { Ext4::from_base(a).add(x.scale(b)) }
+    Tree::Node(even, odd) {
+      let square = x.mul(x);
+      evaluate(even, square).add(x.mul(evaluate(odd, square)))
+    }
+  }
+}

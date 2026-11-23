@@ -273,6 +273,30 @@ Not written: the transcript, the final polynomial's commitment, the queries (row
 truncated paths), and the seal's word order. Not yet judged by a RISC Zero verifier: the
 roots agree with our own reference only.
 
+## Division by x - z as a scan, 2026-11-23
+
+A DEEP quotient divides a polynomial by x - z. Synthetic division (RISC Zero's
+`poly_divide`) takes each quotient coefficient from the one above it: a chain as long as
+the polynomial, about 43 of depth per coefficient here, so about 700,000 at 2^14.
+
+`divide.vi` does it as a scan. Quotient coefficient i is the value at z of the
+coefficients above i. A pass up a tree in index order finds each right half's value at z;
+a pass down gives each half the value of everything above it. About two extension
+multiplications per coefficient (synthetic division has one), and a depth of twice the
+tree's. The coefficients are reordered into index order and back (`reverse`, no
+arithmetic). `evaluate` is the one-pass form for a base-field polynomial at an extension
+point: the even part at x^2 plus x times the odd part at x^2.
+
+`bench/divide_check.sh` compares two divisions in a row and one evaluation with plain
+synthetic division and a Horner sum in Python (the quotient's checksum, both remainders,
+the value). Both divisions and the evaluation together, `--breadth-first`:
+
+| Coefficients | Interactions | Depth | Breadth |
+|---|---|---|---|
+| 2^8 | 972,737 | 3,623 | 268 |
+| 2^12 | 16,864,476 | 4,326 | 3,898 |
+| 2^14 | 70,315,170 | 4,823 | 14,579 |
+
 ## Not done
 
 - An M31 transform: M31 has no large power-of-two subgroup, so it needs the circle-group
@@ -339,3 +363,4 @@ Out of scope here:
   here; they are exercised by a private repository's FRI test. A `Tree` does not record
   whether it is indexed least- or most-significant bit first: the caller must know.
   `merkle::commit` does not check that its columns are non-empty and of one shape.
+- 2026-11-23: `divide.vi`: division by x - z as a scan, and evaluation at a point (branch `deep-division`).

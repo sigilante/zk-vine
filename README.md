@@ -19,6 +19,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `zkvine/sha256.vi` | SHA-256 (FIPS 180-4): the compression function and the hash of a byte list |
 | `zkvine/sha256_ext.vi` | SHA-256 with the compression function as an extrinsic |
 | `zkvine/lde.vi` | Inverse transform and low-degree extension onto a shifted, larger domain, on trees |
+| `zkvine/divide.vi` | Division of a polynomial by x - z as a scan over a tree, and evaluation at a point |
 | `zkvine/fri.vi` | The prover's side of a FRI round with RISC Zero's parameters: evaluate, lay out the rows, fold by 16 |
 | `zkvine/merkle.vi` | Merkle tree over the rows of column trees: commit, open, and the root a path leads to; the digest type and both hashes are passed in |
 | `zkvine/input.vi` | Random access to the runner's input file, through extrinsics |
@@ -40,6 +41,7 @@ symlink of that repository at `runner/vine` and the Rust toolchain it pins
 ```sh
 VINE=/path/to/vine bench/run.sh 8 12 16      # the three NTTs, checked against ref/ntt_ref.py
 VINE=/path/to/vine bench/lde_check.sh 8 12   # inverse transform and low-degree extension
+VINE=/path/to/vine bench/divide_check.sh 8 12 # division by x - z, and evaluation at a point
 VINE=/path/to/vine bench/merkle_check.sh     # Merkle tree (build runner/ first)
 VINE=/path/to/vine bench/fri_check.sh 9 13   # FRI commit phase (build runner/ first)
 vine run bench/field_check.vi --lib zkvine   # compare with: python3 ref/field_ref.py

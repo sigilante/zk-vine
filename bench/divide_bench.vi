@@ -1,0 +1,36 @@
+
+use #zkvine::{babybear as bb, divide, ext4::Ext4, fri::Poly, tree_ntt::Tree};
+
+#[configurable]
+const log_n: N32 = 8;
+
+fn coordinate(j: N32) -> Tree {
+  Tree::build(log_n, fn* (i: N32) { bb::to_mont(i * i + 3 * j + 1) })
+}
+
+fn weigh(tree: Tree, j: N32) -> N32 {
+  tree.sum_indexed(fn* (i: N32, x: N32) { bb::from_mont(x) * (i + 1) * (j + 1) })
+}
+
+fn show(Ext4((a0, a1, a2, a3))) -> String {
+  "{bb::from_mont(a0)} {bb::from_mont(a1)} {bb::from_mont(a2)} {bb::from_mont(a3)}"
+}
+
+/// Divides a polynomial of 2^log_n extension coefficients by x - z1 and the quotient by
+/// x - z2, and evaluates a base-field polynomial at z1. Prints a checksum of the last
+/// quotient, the two remainders and the value; `ref/divide_ref.py` reproduces the line
+/// with plain synthetic division and a Horner sum.
+pub fn main(&io: &IO) {
+  let z1 = Ext4::from_plain(5, 6, 7, 8);
+  let z2 = Ext4::from_plain(1000003, 2, 0, 999);
+  let (Poly((q0, q1, q2, q3)), remainders) = divide::quotient(
+    Poly((coordinate(0), coordinate(1), coordinate(2), coordinate(3))),
+    [z1, z2],
+    log_n,
+  );
+  let checksum = weigh(q0, 0) + weigh(q1, 1) + weigh(q2, 2) + weigh(q3, 3);
+  let r1 = remainders.pop_front().or_use(Ext4::zero);
+  let r2 = remainders.pop_front().or_use(Ext4::zero);
+  let value = divide::evaluate(coordinate(0), z1);
+  io.println("quotient {checksum}; remainders {show(r1)}, {show(r2)}; value {show(value)}");
+}
