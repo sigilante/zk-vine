@@ -1,0 +1,73 @@
+
+use #zkvine::babybear as bb;
+use #zkvine::tree_ntt::{Tree, forward};
+
+/// Low-degree extension over BabyBear, on the trees of `tree_ntt`: the inverse transform,
+/// and the evaluation of a polynomial on a larger, shifted domain. Values are in
+/// Montgomery form. A tree is indexed least-significant bit first.
+
+/// The inverse of `tree_ntt::forward`: from the values at w^0, w^1, ... to the
+/// coefficients. `w` is the root passed to `forward`; `levels` is the tree's depth.
+pub fn inverse(tree: Tree, w: N32, levels: N32) -> Tree {
+  scale(forward(tree, bb::inv(w)), bb::inv(bb::to_mont(1 << levels)))
+}
+
+/// Every value times `k`.
+pub fn scale(tree: Tree, k: N32) -> Tree {
+  match tree {
+    Tree::Leaf(x) { Tree::Leaf(bb::mul(x, k)) }
+    Tree::Node(l, r) { Tree::Node(scale(l, k), scale(r, k)) }
+  }
+}
+
+/// Coefficient i times shift^i: the coefficients of p(shift * x) from those of p(x).
+pub fn shift(tree: Tree, by: N32) -> Tree {
+  shift_from(tree, bb::one, by)
+}
+
+/// `factor` is shift^i for the bits of i fixed so far; `step` is shift^(2^depth).
+fn shift_from(tree: Tree, factor: N32, step: N32) -> Tree {
+  match tree {
+    Tree::Leaf(x) { Tree::Leaf(bb::mul(x, factor)) }
+    Tree::Node(l, r) {
+      let next = bb::mul(step, step);
+      Tree::Node(shift_from(l, factor, next), shift_from(r, bb::mul(factor, step), next))
+    }
+  }
+}
+
+/// The same coefficients in a tree `more` levels deeper, the new high ones zero.
+pub fn pad(tree: Tree, more: N32) -> Tree {
+  match tree {
+    Tree::Leaf(x) { pad_leaf(x, more) }
+    Tree::Node(l, r) { Tree::Node(pad(l, more), pad(r, more)) }
+  }
+}
+
+fn pad_leaf(x: N32, more: N32) -> Tree {
+  if more == 0 {
+    Tree::Leaf(x)
+  } else {
+    Tree::Node(pad_leaf(x, more - 1), zeros(more - 1))
+  }
+}
+
+fn zeros(levels: N32) -> Tree {
+  if levels == 0 {
+    Tree::Leaf(0)
+  } else {
+    Tree::Node(zeros(levels - 1), zeros(levels - 1))
+  }
+}
+
+/// The values of the polynomial with these coefficients at by * v^0, by * v^1, ..., where
+/// v is the root of order 2^(levels + more).
+pub fn evaluate(coefficients: Tree, levels: N32, more: N32, by: N32) -> Tree {
+  forward(shift(pad(coefficients, more), by), bb::root(levels + more))
+}
+
+/// From the values of a polynomial of degree below 2^levels at the powers of the root of
+/// order 2^levels, its values on the domain 2^more times larger, shifted by `by`.
+pub fn extend(values: Tree, levels: N32, more: N32, by: N32) -> Tree {
+  evaluate(inverse(values, bb::root(levels), levels), levels, more, by)
+}

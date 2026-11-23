@@ -1,0 +1,44 @@
+
+use #zkvine::{babybear as bb, merkle, poseidon2, poseidon2_ext, tree_ntt::Tree};
+
+#[configurable]
+const log_n: N32 = 4;
+
+#[configurable]
+const index: N32 = 5;
+
+#[configurable]
+const extrinsic: Bool = false;
+
+fn hash(elems: List[N32]) -> List[N32] {
+  if extrinsic {
+    poseidon2_ext::hash(elems)
+  } else {
+    poseidon2::hash(elems)
+  }
+}
+
+fn plain(digest: List[N32]) -> String {
+  let out = [];
+  for x in digest {
+    out.push_back("{bb::from_mont(x)}");
+  }
+  out.join(" ")
+}
+
+/// Commits to two columns of 2^log_n rows with Poseidon2, opens row `index`, and checks
+/// the path, then the same path against a wrong row and a wrong index.
+/// `ref/merkle_ref.py` reproduces the output.
+pub fn main(&io: &IO) {
+  let first = Tree::build(log_n, fn* (i: N32) { bb::to_mont(i * i + 1) });
+  let second = Tree::build(log_n, fn* (i: N32) { bb::to_mont(7 * i + 3) });
+  let h = fn* (elems: List[N32]) { hash(elems) };
+  let tree = merkle::commit([first, second], h);
+  let root = tree.root();
+  let path = tree.open(index);
+  let row = [bb::to_mont(index * index + 1), bb::to_mont(7 * index + 3)];
+  let good = merkle::verify(root, index, h(row), path, h);
+  let wrong_row = merkle::verify(root, index, h([bb::to_mont(index * index + 2), bb::to_mont(7 * index + 3)]), path, h);
+  let wrong_index = merkle::verify(root, index ^ 1, h(row), path, h);
+  io.println("root {plain(root)}; path {path.len()}; {good} {wrong_row} {wrong_index}");
+}

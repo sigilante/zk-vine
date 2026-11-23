@@ -185,16 +185,43 @@ Why: input through `IO` is a chain. Reading 223 KB from stdin a byte at a time h
 2.9 million (about 13 per byte), whatever is done with it afterwards. Reads through these
 extrinsics do not wait on one another.
 
+## Prover lower layers, begun 2026-11-23
+
+`lde.vi`: `inverse` (the forward transform with the inverse root, then a scale), and
+`extend`, which takes values on the domain of size 2^k to values on a domain 2^m times
+larger, shifted by a constant. `bench/lde_check.sh` compares a round trip and an extension
+(blowup 4, shift 31) with Python. Both together, `--breadth-first`:
+
+| Rows | Interactions | Depth | Breadth |
+|---|---|---|---|
+| 2^8 | 999,928 | 2,311 | 432 |
+| 2^12 | 21,880,944 | 2,500 | 8,752 |
+
+`merkle.vi`: a tree of digests in the shape of the column trees. `commit` hashes each row
+(one value from each column) and each pair of children; `open` returns the siblings from
+the top down without consuming the tree; `verify` checks a path. The hash is a parameter.
+Because the trees are indexed least-significant bit first, rows i and i + n/2 (the points
+x and -x) are siblings at the bottom. `bench/merkle_check.sh` compares the root with Python
+and checks a good path, a wrong row and a wrong index. Two columns, Poseidon2 as an
+extrinsic, commit plus one opening and three verifications:
+
+| Rows | Interactions | Depth | Breadth |
+|---|---|---|---|
+| 2^10 | 1,673,305 | 5,594 | 299 |
+| 2^14 | 26,365,028 | 6,977 | 3,778 |
+
+Depth grows by about 350 per level in both; the work is wide. These are figures for this
+encoding, as elsewhere.
+
 ## Not done
 
-- The inverse transform, and a round-trip test.
 - An M31 transform: M31 has no large power-of-two subgroup, so it needs the circle-group
   NTT. `m31.vi` is field arithmetic only (checked by `bench/field_check.vi`, 2,000 steps).
 - A cost for one field multiply in isolation, and the same kernels with a hypothetical
   `field_mul` extrinsic.
 - Edge cases of the base-field code beyond the one pseudo-random sequence (0, p − 1, and so on).
 - A faster base-field inverse than exponentiation.
-- A Merkle tree.
+- A proof system on top of these: FRI is the next piece; its design is open.
 - SHA-256 over a tree or array of bytes instead of a `List`.
 - A licence.
 
@@ -237,3 +264,4 @@ Out of scope here:
 - 2026-11-22: Poseidon2 added, in Vine and as an extrinsic, with tests and measurements.
 - 2026-11-22: Corrections from a documentation review (the Angel): comments on `root`, `permute` and `compress`; two figures; the extension-field chains are now compared with the reference by `bench/ext4_check.sh`; build needs in the README.
 - 2026-11-22: Input extrinsics added to the runner, with `input.vi`.
+- 2026-11-23: `lde.vi` and `merkle.vi` added (branch `prover-layers`).

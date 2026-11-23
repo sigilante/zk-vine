@@ -1,0 +1,20 @@
+
+use #zkvine::{babybear as bb, lde, tree_ntt::{Tree, forward}};
+
+#[configurable]
+const log_n: N32 = 8;
+
+#[configurable]
+const log_blowup: N32 = 2;
+
+/// Round trip (forward, then inverse, compared with the input) and a low-degree extension
+/// onto the coset 31 * H. Prints checksums that `ref/lde_ref.py` reproduces.
+pub fn main(&io: &IO) {
+  let input = Tree::build(log_n, fn* (i: N32) { bb::to_mont(i * i + 1) });
+  let w = bb::root(log_n);
+  let back = lde::inverse(forward(input, w), w, log_n);
+  let round = back.sum_indexed(fn* (i: N32, x: N32) { bb::from_mont(x) * (i + 1) });
+  let out = lde::extend(input, log_n, log_blowup, bb::to_mont(31));
+  let sum = out.sum_indexed(fn* (i: N32, x: N32) { bb::from_mont(x) * (i + 1) });
+  io.println("n = {1 << log_n}; blowup = {1 << log_blowup}; round trip = {round}; extension = {sum}");
+}
