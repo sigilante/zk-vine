@@ -13,7 +13,7 @@ tmp=$(mktemp -d)
 trap 'command rm -rf "$tmp"' EXIT
 for k in "${@:-9}"; do
   want=$(cd ref && python3 fri_ref.py "$k")
-  "$VINE" build bench/fri_bench.vi --lib zkvine --config log_n "$k" > "$tmp/f.iv"
+  "$VINE" build bench/fri_bench.vi --lib zkvine --config log_n "$k" --config extrinsic true > "$tmp/f.iv"
   out=$("$RUNNER" "$tmp/f.iv" --breadth-first 2>&1)
   rounds=$(printf '%s\n' "$want" | wc -l | tr -d ' ')
   [ "$(printf '%s\n' "$out" | head -"$rounds")" = "$want" ] || { echo "MISMATCH log_n=$k"; exit 1; }
