@@ -1,0 +1,247 @@
+# Proving that an interaction net reduced: a paper test
+
+*Draft, 2026-11-30, revised after review (the Wizard) the same day. Estimates, not an
+implementation. §2's argument holds with the constraints listed there; it is a sketch, not a
+proof, and the cross-segment check of §6 is unreviewed.*
+
+## 0. The question
+
+Can a STARK prove "this net reduces to that one" more cheaply than by proving a
+conventional zkVM running an interaction-net reducer? The test asked for in `NOTES.md`
+("constraints per interaction for a small system") is answered here on paper, for Lafont's
+interaction combinators and then for the IVM's agents, with the IVM's own statistics from
+this repository's kernels supplying the numbers that decide it.
+
+The proof system assumed is RISC Zero's kind: an AIR over BabyBear (p = 15·2²⁷ + 1), with
+extension-field challenges, LogUp-style lookups and FRI. Column and constraint counts below
+are estimates from writing the constraints out by hand. Where a number is a guess, it says so.
+
+## 1. The idea: a ledger, not a memory
+
+A zkVM proves a RAM machine: every load and store goes through a memory argument that sorts
+or permutes accesses by address and time and checks that each read returns the last write.
+An interaction-net reducer run inside a zkVM pays that price for its heap, on top of the
+cost of the reducer's instructions.
+
+An interaction net needs none of it. A reduction is a sequence of steps, each of which
+removes two nodes joined at their principal ports and adds a bounded number of new ones.
+Every wire joins exactly two ports. So a reduction can be stated as a **ledger**:
+
+- A **record** is a live node: `(kind, param, born, w0, w1, w2)`, where `w0` is the name of
+  the wire on its principal port, `w1` and `w2` the wires on its auxiliary ports, `param` a
+  label or value, and `born` the row that produced it (0 for the initial net).
+- A **row** k ≥ 1 of the trace is one step. It *consumes* two records that share `w0` and
+  *produces* the records the rule's right-hand side gives.
+- **Fresh wire names** are pairs (k, i): the i-th new wire of row k. Initial names are pairs
+  (0, i). The two halves enter the fingerprint with separate challenge coefficients, so names
+  are distinct by construction and cannot wrap. No allocator, no free list, no addresses.
+- **Balance.** One LogUp sum states that the initial net plus every produced record equals
+  every consumed record plus the final net, as multisets. The initial and final nets are
+  public, and the verifier computes their terms.
+- **Order.** Balance alone is not enough: it admits a "reduction" in which row 5 consumes
+  what row 7 produces and row 7 what row 5 produces. Each row therefore checks `born < k` for
+  both records it consumes, by range-checking `k − born − 1` in [0, 2³⁰).
+- **Fusion.** An annihilation joins wires: the wire on one node's auxiliary port is joined to
+  the wire on the other's. Names cannot be merged in place, so the row produces a **link**
+  record `(a, b)` saying the two wires are one: an identity agent with two slots. A later row
+  resolves it: a node whose principal wire is one end of the link, plus the link, becomes the
+  same node with principal wire the other end; and two links that share an end become one.
+  This is the indirection the IVM itself performs when it links two ports.
+
+## 2. Why balance and order give a reduction
+
+Every record a row produces carries `born = k`, and k is fixed by the trace, so all records
+with one fingerprint come from one row or from the initial net. Balance pairs each
+consumption with a production; order makes the production earlier. So the records row k
+consumes are among those live before it: the initial net plus everything produced before k,
+minus everything consumed before k.
+
+The invariant, counting a link as a record with two slots: in the live records before row k,
+every internal wire name occurs in exactly two slots, every interface name in one, and no
+fresh name of row k or later occurs at all. Each rule preserves it, slot by slot (checked in
+review for γ⋈δ, the annihilations, ε against γ or δ, ε⋈ε, resolution and merge). So the two
+records row k consumes, which share `w0` in their principal slots, are the two ends of that
+wire: an active pair, and row k is a legal step. Resolution and merge rows are the identity on
+the net with links contracted; interaction rows are real interactions on it.
+
+This holds only if the AIR enforces the following, which the first draft left out:
+
+1. **Fresh names as pairs**, disjoint from the initial names (§1).
+2. **Equalities in link rows.** A resolution row checks that the node's principal wire is an
+   end of the link (an orientation bit chooses which); a merge row checks that the two links
+   share an end. Without these a resolution row could rewire any node to any wire.
+3. **Fixed multiplicities.** Whether a produced or consumed record exists must be a fixed
+   function of the row's selectors, never a free column; otherwise a prover could drop records
+   (leaving a false final net) or duplicate them.
+4. **A row cap.** The order check is sound only for at most p − 2³⁰ = 939,524,097 rows in
+   all, or with a third range limb. Below that, the LogUp multiplicities cannot wrap either.
+5. **A public initial net**, checked by the verifier to be well formed. If it were only
+   committed, its well-formedness would need its own proof.
+6. **For the IVM, also:** continuation tokens for grafts and label tests (§4).
+
+**What is proved.** "The initial net reduces to this net", with the final net's names
+depending on the order the prover chose, and links possibly left in it. To claim "this is the
+result", the verifier must also check that the final net is normal once links are contracted,
+and compare it up to renaming. For Lafont's combinators, strong confluence lets the prover
+choose any order. For the IVM it is assumed rather than shown here: extrinsic calls, IO and
+the merge turn need their own argument.
+
+## 3. Lafont's interaction combinators
+
+Three agents: ε (no auxiliary ports), γ and δ (two each). Six rules: γ⋈γ and δ⋈δ annihilate
+(two links), γ⋈δ commutes (four nodes, four fresh wires), ε meets γ or δ (two erasers), ε⋈ε
+(nothing). Row kinds: an interaction, a link resolution, a link merge, padding.
+
+| Main columns (base field) | Count |
+|---|---:|
+| Kind of each consumed record, one-hot over {ε, γ, δ, link} | 8 |
+| `born` of each consumed record | 2 |
+| Wires of the two records (the shared principal wire once in interaction rows) | 6 |
+| Row kind selectors | 3 |
+| Rule selectors, kept as columns so that degrees stay at 3 | 7 |
+| Orientation bit for link rows | 1 |
+| Range-check limbs for `k − born − 1` (two 15-bit limbs per record) | 4 |
+| **Main, total** | **31** |
+
+The row index k is preprocessed; fresh names are computed from it.
+
+LogUp terms per row: 2 consumed records, at most 4 produced (γ⋈δ), 4 range lookups: 10. With
+rule selectors as columns, a produced record's fields are degree 2, its fingerprint degree 2,
+and each term's inverse constraint degree 3. Ten inverse columns and one running sum, each in
+the degree-4 extension: **44 base columns**.
+
+| Constraints | Count |
+|---|---:|
+| Booleans (kinds, row kinds, orientation) | 12 |
+| One kind per record; at most one row kind | 3 |
+| Rule selectors defined from kinds (degree 2) | 7 |
+| Shared principal wire (interaction); link-end equalities (resolution, merge) | 3 |
+| Kinds allowed by the row kind | 3 |
+| Limb decompositions of `k − born − 1` | 2 |
+| LogUp inverses (extension field: 4 base constraints each) | 10 |
+| Running sum (extension field) | 1 |
+| **Total** | **41, degree at most 3** |
+
+So about **75 base-field cells per row**, plus a shared 2¹⁵-row range table. Rows per
+interaction are 1 plus the link rows, and each link row removes one live link, so there are at
+most two per annihilation.
+
+## 4. The IVM
+
+The IVM's agents are a binary combinator with a 16-bit label, the eraser, the graft (a
+reference to a named net), extrinsic values and extrinsic functions (`merge` and `split`).
+What the ledger adds:
+
+- **Parameters.** A label, a net identifier, a function identifier, or a 32-bit value. An N32
+  does not fit in one BabyBear element, so values take two 16-bit limbs: about 3 more columns
+  per record.
+- **Label tests.** Two combinators annihilate when their labels are equal and commute when
+  they differ. Equality is a degree-2 check; inequality needs an inverse witness column.
+  Grafts likewise branch on whether a label is zero. Without the inequality a prover could
+  commute two nodes the IVM would annihilate.
+- **Extrinsic calls.** A call row consumes the function node and its value and produces the
+  result. The arithmetic itself is a lookup into a separately proved ALU table with 16-bit
+  limbs: one more LogUp term per row, the result's two limbs, an operation code. Word
+  operations are 30% to 48% of interactions in our kernels (`docs/costs.md`), so the ALU
+  table's rows matter: at a guessed 25 cells a row, about 10 cells per interaction. The IVM's
+  error flags (an invalid pair, a failed call) must either be public outputs or have no rows.
+- **The merge turn.** A `merge` whose second operand is not yet a value is turned around
+  before the call; the IVM does not count it. In the ledger it is a row of its own. The call
+  that follows reads a value two steps away, which is sound as two legal steps provided the
+  row checks that the value's principal wire is the function's auxiliary wire.
+- **Rule selectors.** About 20 columns, materialized to keep degrees at 3.
+- **Grafts.** A graft row consumes the graft node and its partner and produces the named net's
+  first records, read from a preprocessed table of templates. Continuation rows produce the
+  rest, at most four records each. Each continuation row consumes and produces a **token**
+  record (the graft's row, the template, the position), so that a continuation cannot reuse
+  another expansion's wire names; balance and order bind it like any record. Templates must
+  be checked once, offline, to use each internal wire exactly twice.
+- **Scope.** Boxed host values (`ivm:pair`, lists, `ivm:ref`, which holds a wire inside a
+  value) do not fit a 32-bit parameter, and a wire hidden in a value breaks the slot count.
+  The ledger as written covers N32, F32, IO and branch tables only.
+
+That is roughly 70 main and 60 auxiliary columns: **about 130 base cells per row**, plus about
+10 per interaction for the ALU table. These counts are estimates; the IVM's rules were not
+written out constraint by constraint.
+
+### Rows per interaction, bounded
+
+The test the ledger could fail is the extra rows: links, graft continuations and merge turns.
+Each can be bounded from the IVM's own statistics:
+
+- each annihilation creates at most two links, and each link costs at most one later row;
+- a template with B binary nodes has at most 3B + 1 nullary agents (erasers, constants,
+  graft references), which the IVM keeps inline and never allocates, so a graft needs at most
+  B continuation rows; and every binary node the IVM allocates from a template counts toward
+  its allocation statistic (two 8-byte words a node, `ivm/src/runtime/allocator.rs`; wire
+  cells are counted too, so this overestimates);
+- each merge turn allocates a node, so turns are covered by the same statistic.
+
+So
+
+  rows per interaction ≤ 1 + 2 · (annihilations / interactions) + (nodes allocated / interactions).
+
+The first draft divided the last term by four, on the false premise that every record a
+template produces is an allocated node; the review found a counterexample. From `vine run`
+(default schedule) on this repository's kernels:
+
+| Kernel | Interactions | Annihilate | Nodes allocated | Bound on rows per interaction |
+|---|---:|---:|---:|---:|
+| Poseidon2, chain of 21 | 992,783 | 13% | 1.13 per interaction | 2.39 |
+| NTT on a tree, 2¹² | 2,868,378 | 28% | 1.21 | 2.77 |
+| NTT on a list, 2¹² | 4,698,725 | 44% | 1.37 | 3.25 |
+| Merkle tree, 2⁶ rows | 6,447,290 | 13% | 1.13 | 2.38 |
+| FRI commit phase, 2⁹ | 34,024,167 | 18% | 1.16 | 2.51 |
+
+The bound is between 2.4 and 3.3 rows per interaction. It is loose: it charges a row for
+every allocation and for every link, whether or not one is needed. With about 130 cells a row and 10 for the
+ALU, the ledger costs **at most about 320 to 430 base cells per IVM interaction**. Measuring
+the rows exactly (next steps) would tighten this.
+
+## 5. The baseline: a zkVM running a reducer
+
+The IVM as built retires about **295 instructions per interaction** on an Apple M4 Max
+(macOS `time -l`, the difference between two sizes so that compilation and start-up cancel:
+the tree NTT at 2¹⁰ and 2¹², 293; Poseidon2 chains of 1 and 21, 296). That is ARM64, with
+64-bit port words, the IVM's scheduler and its host dispatch included. A RISC-V guest would
+differ: 64-bit ports cost two words on rv32, while a reducer written for the guest could drop
+the scheduler. Each guest instruction is a cycle of the zkVM's circuit, plus memory-argument
+work for every load and store; we have not checked the current width of RISC Zero's rv32im
+circuit.
+
+Even on generous assumptions (50 instructions per interaction, 100 cells per cycle, a guess),
+the zkVM route costs about 5,000 cells per interaction, against at most about 430 for the
+ledger: a factor of more than ten. At the IVM's own 295 instructions it is about seventy.
+**The ledger passes the paper test**, with the constraints of §2 and §4 in place.
+
+## 6. What linearity buys
+
+Everything the zkVM's memory argument exists for is absent: no read-modify-write, no "previous
+value" witness, no sort by address and time, no allocator, no page tables. A record is written
+once and read once. That is also what makes segments cheap: a trace split into segments is
+joined by the set of records live at the boundary, each consumed exactly once later, with one
+more multiset check across segments (as SP1 joins its segments' memory with a global digest)
+and no paging of memory in and out. The row index k must then be global across segments, and
+the row cap of §2 applies to the whole run. This part is unreviewed.
+
+## 7. Further ideas, not yet tested
+
+- **Prove only what reaches the output.** Erasure and copying that never reach the IO chain
+  might be left out of the proof. Whether the output of a partial reduction can be trusted
+  needs its own argument: confluence gives a common reduct, not a prefix.
+- **Name fused wires ahead of time.** The prover knows the whole run, so it could give wires
+  that will fuse the same name from birth and drop the link rows. Soundness is subtle: a fusion
+  claimed but never performed could join unconnected nodes. Test by searching small nets for
+  fake certificates.
+- **Fold one parallel round at a time** (the IVM's depth as the number of folding steps). This
+  leaves the RISC Zero model, so it is listed for completeness.
+
+## 8. Next steps
+
+1. Write the combinators' AIR as a small executable model: a Python trace generator from
+   `inets` and a constraint checker, with tampered traces that must fail (a rewired resolution,
+   a dropped record, a reused fresh name, an out-of-order consumption).
+2. Measure rows per interaction exactly (link rows actually used, template sizes) by
+   instrumenting a reducer, replacing the bound of §4.
+3. Measure a reducer in a zkVM for the baseline, replacing the guess of §5.
+4. Review §6 (the Chevalier).
