@@ -297,3 +297,86 @@ Measured (`bench/ledger_check.sh`): at 2³, 2⁴ and 2⁵ rows, including a 31-r
 23 interactions, the Vine prover's proof equals the Python reference's value for value and the
 Python verifier accepts it. At 2⁹ rows (the same 31-row reduction, padded, so that FRI folds
 once) it takes 3.09 billion interactions, 66 s and a 13.6 GB heap (`--heap 24G`).
+
+## 10. Where nets fit
+
+Nets have a niche in ZK, and it comes from the shape of the reduction, not from speed. The
+niche is proofs of functional computation (lambda terms, combinators, Nock-like code), where a
+zkVM would spend most of its cycles emulating a reducer and its memory.
+
+- **Memory is a multiset.** Each wire is written once and read once, so memory consistency is
+  one LogUp balance (§1, §6) plus one order lookup per record (§9).
+- **Rows are local, uniform and narrow.** A row reads two records and writes at most four; the
+  kinds of the two agents pick the rule. There is no program counter, instruction decoding or
+  register file. §5 puts a zkVM running a reducer at about 5,000 cells per interaction and the
+  ledger at about 470 at most (estimates, not measurements). The built ledger row has 84 base
+  columns.
+- **Any topological order is a valid trace.** By strong confluence, the constraints check that
+  each interaction is legal on live records. They never check a schedule (§11).
+- **The statement is local.** Normality (no two principal ports joined) is checked node by
+  node on the public final net.
+- **Sharing.** A net shares work that a reducer copying terms would repeat, so it may leave
+  fewer rows to prove. This is not measured here.
+
+The limits are three. Link rows cost about 0.43 per interaction on random nets (§3).
+Arithmetic needs native word operations (30-48% of IVM interactions in our benchmarks) and
+their ordinary constraints. Our prover itself is costly on the IVM (§9).
+
+## 11. Parallel proving and verifying
+
+Not built. This section is analysis, and nothing in it is reviewed.
+
+A STARK prover has five stages: compute the witness, commit (low-degree extension and Merkle
+trees), evaluate the constraints, fold (FRI), and open the queries. Stages two to five are
+data-parallel in every STARK, and GPU provers already exploit this. Nets add no parallelism
+there; a prover written as a net merely gets it without scheduling. The Vine ledger prover at
+2⁵ rows does 125M interactions at a depth of 2.0M, an average parallelism of about 60 on an
+ideal machine (IVM counters; no multi-worker timings yet). The gains specific to nets lie in
+the first stage and in splitting the work.
+
+**Witness generation.** The AIR checks that each row is a legal interaction on live records,
+and the order check asks only that a record's producer come before its consumer. Any
+topological order of the interactions is therefore a valid trace, and the rounds of a
+parallel reducer, concatenated, give one. A zkVM runs its program sequentially. To prove in
+parallel, it must first execute the whole program to find each segment's starting state. A
+net needs no such pass, because the execution itself is parallel.
+
+**Segments by region, not only by time.** §6 joins segments by the records live at each
+boundary. A segment need not be a time slice. Any set of interactions will do, provided the
+graph of segments (which segment feeds which) has no cycle, so that k can run in order across
+them. A reduction of independent subterms suggests partitions with few crossing wires, and
+therefore small boundaries.
+
+**Independent segment proofs.** All segments must answer to the same bus challenge α. There
+are two ways to arrange this:
+
+1. **Two rounds.** Commit every segment's main trace in parallel, draw α from all the roots,
+   then build and commit every auxiliary trace in parallel. This is simple, but all execution
+   finishes before any auxiliary work begins.
+2. **A multiset digest.** Each segment publishes an order-independent, additive hash of the
+   records it consumes from and produces to other segments, as SP1 does for its global memory
+   (§6). The aggregate checks that the digests sum to final minus initial. Each segment is
+   then proved with no shared challenge, as soon as its records exist.
+
+The order check across segments is open. Each segment takes a public range of k, assigned in
+the segment graph's order, and a record from an earlier segment is born before the range
+starts. But the range lookup of §9 uses the row-index column as its table, and a segment's
+column covers only its own range. The fix is either a table as large as the whole run or a
+separate check that a crossing record's birth precedes its segment.
+
+**Aggregation.** Segment proofs combine in a binary tree of recursive verifications, so the
+wall time is about one segment's proof plus log₂(segments) recursion steps. A wide reduction
+splits into many segments proved at once, so the tree is as wide as the net allows.
+
+**Verifying.** A STARK verification is already small: hashes along 32 query paths and one
+out-of-domain check. Parallelism helps it little. A verifier written as a net runs the 32
+independent queries at once and checks the public final net (well formed, normal) node by
+node. The verifier matters most where it is itself proved. In an aggregation tree, the inner
+verifier is the computation, and its parallelism is what the tree uses. Through witness
+generation and segments, then, nets lower the prover's latency; the verifier stays succinct
+but no faster.
+
+**Limits.** A program with little parallelism gains little: a long chain of dependent
+interactions is a long chain of segments. Each boundary adds records to the bus. The
+alternative is to fold one parallel round at a time (§7), which would make the net's depth the
+number of folding steps; it leaves the RISC Zero model.
