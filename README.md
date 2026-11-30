@@ -30,6 +30,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `tests/` | Tests run by `vine test` |
 | `bench/` | Benchmark programs and `run.sh` |
 | `ref/` | Python references that print the same lines |
+| `bench/costs.sh`, `docs/costs.md` | The cost table of every kernel in the net, in one command, and a write-up of it |
 | `NOTES.md` | Results, open questions, status log |
 
 ## Run
