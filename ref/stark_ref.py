@@ -180,18 +180,41 @@ class Transcript:
         return self.state[0] & ((1 << bits) - 1)
 
 
-# ---------------------------------------------------------------- the example AIR
+# ---------------------------------------------------------------- AIRs
+
+# An AIR gives:
+#   width, aux_width   base columns of the main trace and of the auxiliary trace (an
+#                      extension column is four base columns, coordinate by coordinate);
+#   challenges         extension elements drawn after the main trace is committed, from
+#                      which the auxiliary trace is built (0: no auxiliary phase);
+#   degree             the largest constraint degree;
+#   public()           base elements, absorbed first; from_public(log_n, public) rebuilds
+#                      the AIR on the verifier's side and check_public() judges the statement;
+#   trace()            the main rows; aux(rows, chals) the auxiliary rows;
+#   constraints(cur, nxt, chals)
+#                      four lists of extension values, each 0 where it must hold:
+#                      on every row, on every row but the last (nxt is the next row),
+#                      on the first row, on the last row.
 
 class Fibonacci:
     """Two columns a, b: a' = b, b' = a + b; a = b = 1 on the first row; b = y on the
     last. Public input: y."""
     width = 2
+    aux_width = 0
+    challenges = 0
     degree = 1
-    transitions = 2
 
     def __init__(self, log_n, y=None):
         self.log_n = log_n
         self.y = y
+
+    @classmethod
+    def from_public(cls, public):
+        log_n, y = public
+        return cls(log_n, y)
+
+    def check_public(self):
+        return True
 
     def trace(self):
         n = 1 << self.log_n
@@ -205,39 +228,52 @@ class Fibonacci:
     def public(self):
         return [self.log_n, self.y]
 
-    def transition(self, cur, nxt):
-        """Constraints between consecutive rows, as extension elements."""
+    def constraints(self, cur, nxt, chals):
         a, b = cur
         a2, b2 = nxt
-        return [sub(a2, b), sub(b2, add(a, b))]
-
-    def boundary(self):
-        """(row, column, value); row -1 is the last."""
-        return [(0, 0, 1), (0, 1, 1), (-1, 1, self.y)]
+        return ([], [sub(a2, b), sub(b2, add(a, b))],
+                [sub(a, E1), sub(b, E1)], [sub(b, emb(self.y))])
 
 
 def chunks_of(air):
     return max(1, air.degree - 1)
 
 
-def composition_at(air, x, cur, nxt, lambdas):
-    """C at an extension point x, from the trace's values there and at w x."""
-    n = 1 << air.log_n
-    w = root(air.log_n)
-    last = emb(pow(w, n - 1, P))
-    zt_inv = mul(sub(x, last), inv(sub(epow(x, n), E1)))
+def combine(air, kinds, factors, lambdas):
+    """sum of lambda_k * constraint_k * factor of its kind."""
     total, k = E0, 0
-    for c in air.transition(cur, nxt):
-        total = add(total, mul(lambdas[k], mul(c, zt_inv)))
-        k += 1
-    for row, col, v in air.boundary():
-        point = emb(pow(w, row % n, P))
-        total = add(total, mul(lambdas[k], mul(sub(cur[col], emb(v)), inv(sub(x, point)))))
-        k += 1
+    for values, f in zip(kinds, factors):
+        for c in values:
+            total = add(total, mul(lambdas[k], mul(c, f)))
+            k += 1
     return total
 
 
+def composition_at(air, x, cur, nxt, lambdas, chals=()):
+    """C at an extension point x, from the trace's values there and at w x."""
+    n = 1 << air.log_n
+    last = emb(pow(root(air.log_n), n - 1, P))
+    zh_inv = inv(sub(epow(x, n), E1))
+    factors = [zh_inv, mul(sub(x, last), zh_inv), inv(sub(x, E1)), inv(sub(x, last))]
+    return combine(air, air.constraints(cur, nxt, chals), factors, lambdas)
+
+
+def constraint_count(air, chals):
+    zero = [E0] * (air.width + air.aux_width)
+    return sum(len(v) for v in air.constraints(zero, zero, chals))
+
+
 # ---------------------------------------------------------------- the prover
+
+def commit_columns(rows, log_n, log_big):
+    width = len(rows[0])
+    coeffs = [interpolate([r[j] for r in rows], log_n) for j in range(width)]
+    vals = [extend(c, log_big, SHIFT) for c in coeffs]
+    big = 1 << log_big
+    lde_rows = [[vals[j][i] for j in range(width)] for i in range(big)]
+    tree = lsb_tree(lde_rows)
+    return coeffs, vals, lde_rows, tree
+
 
 def prove(air, honest=True):
     """honest=False skips the prover's own degree checks and truncates, as a cheating
@@ -252,35 +288,32 @@ def prove(air, honest=True):
     t = Transcript()
     t.absorb(air.public())
 
-    # 1. The trace, extended and committed.
-    t_coeffs = [interpolate([r[j] for r in rows], log_n) for j in range(air.width)]
-    t_vals = [extend(c, log_big, SHIFT) for c in t_coeffs]
-    t_rows = [[t_vals[j][i] for j in range(air.width)] for i in range(big)]
-    t_tree = lsb_tree(t_rows)
+    # 1. The trace, extended and committed; then the auxiliary trace, if any.
+    t_coeffs, t_vals, t_rows, t_tree = commit_columns(rows, log_n, log_big)
     t_root = t_tree[-1][0]
     t.absorb(t_root)
+    chals = [t.ext() for _ in range(air.challenges)]
+    a_root = None
+    if air.challenges:
+        a_coeffs, a_vals, a_rows, a_tree = commit_columns(air.aux(rows, chals), log_n, log_big)
+        a_root = a_tree[-1][0]
+        t.absorb(a_root)
+        t_coeffs, t_vals = t_coeffs + a_coeffs, t_vals + a_vals
+    cols = len(t_vals)
 
     # 2. The composition polynomial, on the extended domain, then split and committed.
-    count = air.transitions + len(air.boundary())
-    lambdas = [t.ext() for _ in range(count)]
+    lambdas = [t.ext() for _ in range(constraint_count(air, chals))]
     w = root(log_n)
     last = pow(w, n - 1, P)
+    zh = batch_inv([emb(pow(x, n, P) - 1) for x in xs])
+    first_inv = batch_inv([emb(x - 1) for x in xs])
+    last_inv = batch_inv([emb(x - last) for x in xs])
     c_vals = []
-    zt = batch_inv([emb(pow(x, n, P) - 1) for x in xs])
-    bpts = [pow(w, r % n, P) for r, _, _ in air.boundary()]
-    binv = [batch_inv([emb(x - p) for x in xs]) for p in bpts]
     for i, x in enumerate(xs):
-        cur = [emb(t_vals[j][i]) for j in range(air.width)]
-        nxt = [emb(t_vals[j][(i + step) % big]) for j in range(air.width)]
-        zinv = mul(emb(x - last), zt[i])
-        total, k = E0, 0
-        for c in air.transition(cur, nxt):
-            total = add(total, mul(lambdas[k], mul(c, zinv)))
-            k += 1
-        for (row, col, val), bi in zip(air.boundary(), binv):
-            total = add(total, mul(lambdas[k], mul(sub(cur[col], emb(val)), bi[i])))
-            k += 1
-        c_vals.append(total)
+        cur = [emb(t_vals[j][i]) for j in range(cols)]
+        nxt = [emb(t_vals[j][(i + step) % big]) for j in range(cols)]
+        factors = [zh[i], mul(emb(x - last), zh[i]), first_inv[i], last_inv[i]]
+        c_vals.append(combine(air, air.constraints(cur, nxt, chals), factors, lambdas))
     D = chunks_of(air)
     c_coeffs = [interpolate([c[j] for c in c_vals], log_big, SHIFT) for j in range(4)]
     assert honest is not True or all(x == 0 for j in range(4) for x in c_coeffs[j][D * n:]), \
@@ -290,7 +323,8 @@ def prove(air, honest=True):
                   for d in range(D)]
     if honest in ("fri", "fold"):
         # The cheat FRI must catch: commit C's true values, which are not of low degree.
-        chunk_vals = [[[c[j] for c in c_vals] for j in range(4)]]
+        chunk_vals = [[[c[j] for c in c_vals] for j in range(4)]] + \
+            [[[0] * big for j in range(4)] for _ in range(D - 1)]
     c_rows = [[chunk_vals[d][j][i] for d in range(D) for j in range(4)] for i in range(big)]
     c_tree = lsb_tree(c_rows)
     c_root = c_tree[-1][0]
@@ -305,18 +339,18 @@ def prove(air, honest=True):
     c_z = [evaluate(chunk_coeffs[d], z) for d in range(D)]
     if honest in ("fri", "fold"):
         # ... and claim at z the value the constraints require, so the check at z passes.
-        c_z = [composition_at(air, z, t_z, t_wz, lambdas)]
+        c_z = [composition_at(air, z, t_z, t_wz, lambdas, chals)] + [E0] * (D - 1)
     for e in t_z + t_wz + c_z:
         t.absorb(e)
 
     # 4. The DEEP combination F, of degree below n.
-    gammas = [t.ext() for _ in range(2 * air.width + D)]
+    gammas = [t.ext() for _ in range(2 * cols + D)]
     inv_z = batch_inv([sub(emb(x), z) for x in xs])
     inv_wz = batch_inv([sub(emb(x), wz) for x in xs])
     f_vals = []
     for i in range(big):
         total, k = E0, 0
-        for j in range(air.width):
+        for j in range(cols):
             tv = emb(t_vals[j][i])
             total = add(total, mul(gammas[k], mul(sub(tv, t_z[j]), inv_z[i])))
             total = add(total, mul(gammas[k + 1], mul(sub(tv, t_wz[j]), inv_wz[i])))
@@ -373,6 +407,8 @@ def prove(air, honest=True):
             "comp": [[c_rows[p], lsb_path(c_tree, p)] for p in positions],
             "fri": [],
         }
+        if a_root is not None:
+            q["aux"] = [[a_rows[p], lsb_path(a_tree, p)] for p in positions]
         rr = r
         for frows, tree in layers:
             g = rr % len(frows)
@@ -380,7 +416,7 @@ def prove(air, honest=True):
             rr = g
         queries.append(q)
 
-    return {
+    proof = {
         "public": air.public(),
         "trace_root": t_root,
         "comp_root": c_root,
@@ -389,41 +425,57 @@ def prove(air, honest=True):
         "final": poly,
         "queries": queries,
     }
+    if a_root is not None:
+        proof["aux_root"] = a_root
+    return proof
 
 
 # ---------------------------------------------------------------- the verifier
 
 def verify(proof, air_class=Fibonacci):
     """True, or the reason the proof is refused."""
-    log_n, y = proof["public"]
-    air = air_class(log_n, y)
+    try:
+        air = air_class.from_public(proof["public"])
+    except (ValueError, TypeError, IndexError, KeyError, AssertionError):
+        return "malformed statement"
+    ok = air.check_public()
+    if ok is not True:
+        return f"statement refused: {ok}"
+    log_n = air.log_n
+    if not 2 <= log_n <= 25:
+        return "trace size out of range"
     n = 1 << log_n
     log_big = log_n + BLOWUP_BITS
     big = 1 << log_big
     v, w = root(log_big), root(log_n)
     D = chunks_of(air)
+    cols = air.width + air.aux_width
     t = Transcript()
     t.absorb(air.public())
     t.absorb(proof["trace_root"])
-    count = air.transitions + len(air.boundary())
-    lambdas = [t.ext() for _ in range(count)]
+    chals = [t.ext() for _ in range(air.challenges)]
+    if air.challenges:
+        if "aux_root" not in proof:
+            return "no auxiliary commitment"
+        t.absorb(proof["aux_root"])
+    lambdas = [t.ext() for _ in range(constraint_count(air, chals))]
     t.absorb(proof["comp_root"])
     z = t.ext()
     t_z, t_wz, c_z = proof["t_z"], proof["t_wz"], proof["c_z"]
-    if len(t_z) != air.width or len(t_wz) != air.width or len(c_z) != D:
+    if len(t_z) != cols or len(t_wz) != cols or len(c_z) != D:
         return "wrong number of out-of-domain values"
     for e in t_z + t_wz + c_z:
         t.absorb(e)
 
     # The constraints hold at z.
-    lhs = composition_at(air, z, t_z, t_wz, lambdas)
+    lhs = composition_at(air, z, t_z, t_wz, lambdas, chals)
     rhs, zn = E0, epow(z, n)
     for d in range(D):
         rhs = add(rhs, mul(epow(zn, d), c_z[d]))
     if lhs != rhs:
         return "composition does not match the constraints at z"
 
-    gammas = [t.ext() for _ in range(2 * air.width + D)]
+    gammas = [t.ext() for _ in range(2 * cols + D)]
     wz = mul(emb(w), z)
     rounds = 0
     levels = log_n
@@ -439,6 +491,8 @@ def verify(proof, air_class=Fibonacci):
     for c in proof["final"]:
         t.absorb(c)
 
+    if len(proof["queries"]) != QUERIES:
+        return "wrong number of queries"
     for q in proof["queries"]:
         r = t.index(log_big - 4)
         if q["row"] != r:
@@ -449,13 +503,21 @@ def verify(proof, air_class=Fibonacci):
         for k, p in enumerate(positions):
             trow, tpath = q["trace"][k]
             crow, cpath = q["comp"][k]
-            if len(tpath) != log_big or lsb_root_of(trow, p, tpath) != proof["trace_root"]:
+            if len(trow) != air.width or len(tpath) != log_big \
+                    or lsb_root_of(trow, p, tpath) != proof["trace_root"]:
                 return "trace opening"
-            if len(cpath) != log_big or lsb_root_of(crow, p, cpath) != proof["comp_root"]:
+            if air.aux_width:
+                arow, apath = q["aux"][k]
+                if len(arow) != air.aux_width or len(apath) != log_big \
+                        or lsb_root_of(arow, p, apath) != proof["aux_root"]:
+                    return "auxiliary opening"
+                trow = trow + arow
+            if len(crow) != 4 * D or len(cpath) != log_big \
+                    or lsb_root_of(crow, p, cpath) != proof["comp_root"]:
                 return "composition opening"
             x = emb(SHIFT * pow(v, p, P))
             total, k2 = E0, 0
-            for j in range(air.width):
+            for j in range(cols):
                 tv = emb(trow[j])
                 total = add(total, mul(gammas[k2], mul(sub(tv, t_z[j]), inv(sub(x, z)))))
                 total = add(total, mul(gammas[k2 + 1], mul(sub(tv, t_wz[j]), inv(sub(x, wz)))))
@@ -468,6 +530,8 @@ def verify(proof, air_class=Fibonacci):
         # FRI: each round's row, its path, and the fold into the next.
         expect = f_here                      # values of this round's polynomial at the row
         rr, size = r, big
+        if len(q["fri"]) != rounds:
+            return "wrong number of FRI openings"
         for rnd, (frow, fpath) in enumerate(q["fri"]):
             g = rr % (size // FOLD)
             vals = [[frow[j * FOLD + i] for j in range(4)] for i in range(FOLD)]
