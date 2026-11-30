@@ -181,67 +181,91 @@ pub fn is_zero(tree: Tree) -> Bool {
   }
 }
 
-// ---------------------------------------------------------------- the Fibonacci AIR
+// ---------------------------------------------------------------- the composition
 
-/// a' = b, b' = a + b on every row but the last; a = b = 1 on the first row; b = y on
-/// the last. Constraint k is weighted by lambda k, in this order.
-pub const constraints: N32 = 5;
-pub const chunks: N32 = 1;
+/// The four kinds of constraint an AIR gives, each a list of extension values that must be
+/// zero: on every row, on every row but the last (between a row and the next), on the
+/// first row, on the last row. The composition weighs them by lambda in that order.
+pub type Constraints = (List[Ext4], List[Ext4], List[Ext4], List[Ext4]);
 
-/// The composition polynomial's values on the extended coset, coordinate by coordinate,
-/// from the trace's values there (a, b) and at w x (a2, b2).
-pub fn composition(
-  a: Tree,
-  b: Tree,
-  a2: Tree,
-  b2: Tree,
+/// The composition polynomial's values on the extended coset, coordinate by coordinate.
+/// `cur` and `next` are the columns' values at x and at w x; `air` gives the constraints
+/// from a row's values there and the challenges.
+pub fn composition[C*; fn C(List[N32], List[N32], List[Ext4]) -> Constraints](
+  cur: List[Tree],
+  next: List[Tree],
   xs: Tree,
   levels: N32,
-  y: N32,
+  chals: List[Ext4],
   lambdas: List[Ext4],
+  air: C,
 ) -> (Tree, Tree, Tree, Tree) {
   let last = bb::inv(bb::root(levels));
-  compose(a, b, a2, b2, xs, 1 << levels, last, y, lambdas)
+  compose[C](cur, next, xs, 1 << levels, last, chals, lambdas, air)
 }
 
-fn compose(
-  a: Tree,
-  b: Tree,
-  a2: Tree,
-  b2: Tree,
+fn compose[C*; fn C(List[N32], List[N32], List[Ext4]) -> Constraints](
+  cur: List[Tree],
+  next: List[Tree],
   xs: Tree,
   n: N32,
   last: N32,
-  y: N32,
+  chals: List[Ext4],
   lambdas: List[Ext4],
+  air: C,
 ) -> (Tree, Tree, Tree, Tree) {
-  match (a, b, a2, b2, xs) {
-    (Tree::Leaf(a), Tree::Leaf(b), Tree::Leaf(a2), Tree::Leaf(b2), Tree::Leaf(x)) {
+  match xs {
+    Tree::Leaf(x) {
+      let row = [];
+      for c in cur {
+        match c { Tree::Leaf(v) { row.push_back(v); } _ {} }
+      }
+      let row2 = [];
+      for c in next {
+        match c { Tree::Leaf(v) { row2.push_back(v); } _ {} }
+      }
       let one = bb::one;
-      let on_rows = bb::mul(bb::sub(x, last), bb::inv(bb::sub(bb::pow(x, n), one)));
+      let on_all = bb::inv(bb::sub(bb::pow(x, n), one));
+      let on_steps = bb::mul(bb::sub(x, last), on_all);
       let at_first = bb::inv(bb::sub(x, one));
       let at_last = bb::inv(bb::sub(x, last));
-      let values = [
-        bb::mul(bb::sub(a2, b), on_rows),
-        bb::mul(bb::sub(b2, bb::add(a, b)), on_rows),
-        bb::mul(bb::sub(a, one), at_first),
-        bb::mul(bb::sub(b, one), at_first),
-        bb::mul(bb::sub(b, y), at_last),
-      ];
+      let (all, steps, first, final) = air(row, row2, chals);
       let total = Ext4::zero;
-      for lambda in lambdas {
-        total = total.add(lambda.scale(values.pop_front().or_use(0)));
+      for (values, factor) in [(all, on_all), (steps, on_steps), (first, at_first), (final, at_last)] {
+        for c in values {
+          let lambda = lambdas.pop_front().or_use(Ext4::zero);
+          total = total.add(lambda.mul(c.scale(factor)));
+        }
       }
       let Ext4((t0, t1, t2, t3)) = total;
       (Tree::Leaf(t0), Tree::Leaf(t1), Tree::Leaf(t2), Tree::Leaf(t3))
     }
-    (Tree::Node(a0, a1), Tree::Node(b0, b1), Tree::Node(c0, c1), Tree::Node(d0, d1), Tree::Node(x0, x1)) {
-      let (l0, l1, l2, l3) = compose(a0, b0, c0, d0, x0, n, last, y, lambdas);
-      let (r0, r1, r2, r3) = compose(a1, b1, c1, d1, x1, n, last, y, lambdas);
+    Tree::Node(x0, x1) {
+      let (c0, c1) = halves(cur);
+      let (n0, n1) = halves(next);
+      let (l0, l1, l2, l3) = compose[C](c0, n0, x0, n, last, chals, lambdas, air);
+      let (r0, r1, r2, r3) = compose[C](c1, n1, x1, n, last, chals, lambdas, air);
       (Tree::Node(l0, r0), Tree::Node(l1, r1), Tree::Node(l2, r2), Tree::Node(l3, r3))
     }
-    _ { debug::error("compose: trees of different shapes") }
   }
+}
+
+// ---------------------------------------------------------------- the Fibonacci AIR
+
+/// a' = b, b' = a + b on every row but the last; a = b = 1 on the first row; b = y on
+/// the last. Public input: y.
+pub fn fibonacci_constraints(y: N32, cur: List[N32], next: List[N32], _: List[Ext4]) -> Constraints {
+  let a = cur.pop_front().or_use(0);
+  let b = cur.pop_front().or_use(0);
+  let a2 = next.pop_front().or_use(0);
+  let b2 = next.pop_front().or_use(0);
+  let one = bb::one;
+  (
+    [],
+    [Ext4::from_base(bb::sub(a2, b)), Ext4::from_base(bb::sub(b2, bb::add(a, b)))],
+    [Ext4::from_base(bb::sub(a, one)), Ext4::from_base(bb::sub(b, one))],
+    [Ext4::from_base(bb::sub(b, y))],
+  )
 }
 
 // ---------------------------------------------------------------- the DEEP combination
@@ -388,47 +412,89 @@ pub const fold_bits: N32 = 4;
 pub const final_bits: N32 = 8;
 pub const queries: N32 = 32;
 
-/// A proof that the Fibonacci trace of 2^levels rows ends in y, as the JSON that
-/// `ref/stark_ref.py verify` reads. The values the reference's `stages` prints are pushed
-/// onto `lines` as they are found.
-pub fn prove_fibonacci(levels: N32, &lines: &List[String]) -> String {
+/// The proof, as the JSON that `ref/stark_ref.py verify` reads, that the AIR holds of a
+/// trace of 2^levels rows. `main` holds the main columns' values on H; `public` (Montgomery
+/// form) is absorbed first. If `challenges` is not zero, that many extension elements are
+/// drawn after the main trace is committed and `aux` builds the auxiliary columns (values on
+/// H) from the main columns and them, with any values derived from the challenges alone,
+/// which `air` receives after the challenges. `air` gives the constraints (`count` of them in all)
+/// at a point; `chunks` is the composition's degree over n. The values the reference's
+/// `stages` prints are pushed onto `lines` as they are found.
+pub fn prove[A*, C*; fn A(List[Tree], List[Ext4]) -> (List[Tree], List[Ext4]), fn C(List[N32], List[N32], List[Ext4]) -> Constraints](
+  levels: N32,
+  public: List[N32],
+  main: List[Tree],
+  challenges: N32,
+  aux: A,
+  air: C,
+  count: N32,
+  chunks: N32,
+  &lines: &List[String],
+) -> String {
   let big = levels + blowup_bits;
   let w = bb::root(levels);
-  let (a, b) = fibonacci(levels);
-  let (y, _) = fib_pair((1 << levels) + 1);
-  lines.push_back("y {bb::from_mont(y)}");
   let t = [0, 0, 0, 0, 0, 0, 0, 0];
-  absorb(&t, [bb::to_mont(levels), y]);
+  absorb(&t, public);
 
-  // 1. The trace, extended and committed.
-  let ca = coefficients(a, levels);
-  let cb = coefficients(b, levels);
-  let va = on_coset(ca, levels);
-  let vb = on_coset(cb, levels);
-  let trace_cols = [va, vb];
+  // 1. The trace, extended and committed; then the auxiliary trace, if any.
+  let coeffs = [];
+  let trace_cols = [];
+  for c in main {
+    let k = coefficients(c, levels);
+    coeffs.push_back(k);
+    trace_cols.push_back(on_coset(k, levels));
+  }
   let trace = commit(trace_cols);
   let trace_root = trace.root();
   lines.push_back("trace root " ++ json_digest(trace_root));
   absorb_digest(&t, trace_root);
+  let chals = [];
+  for _ in 0..challenges {
+    chals.push_back(challenge(&t));
+  }
+  let aux_cols = [];
+  let aux_root = (0, 0, 0, 0, 0, 0, 0, 0);
+  let derived = [];
+  if challenges != 0 {
+    let (aux_main, extra) = aux(main, chals);
+    derived = extra;
+    for c in aux_main {
+      let k = coefficients(c, levels);
+      coeffs.push_back(k);
+      aux_cols.push_back(on_coset(k, levels));
+    }
+  }
+  // Without an auxiliary trace there is nothing to commit; the trace's tree stands in, unused.
+  let aux = if challenges != 0 { commit(aux_cols) } else { trace };
+  if challenges != 0 {
+    aux_root = aux.root();
+    lines.push_back("aux root " ++ json_digest(aux_root));
+    absorb_digest(&t, aux_root);
+  }
+  let cols = trace_cols ++ aux_cols;
 
   // 2. The composition polynomial, split into chunks of degree below n and committed.
   let lambdas = [];
-  for _ in 0..constraints {
+  for _ in 0..count {
     lambdas.push_back(challenge(&t));
   }
-  let na = on_coset(lde::shift(ca, w), levels);
-  let nb = on_coset(lde::shift(cb, w), levels);
+  let next = [];
+  for k in coeffs {
+    next.push_back(on_coset(lde::shift(k, w), levels));
+  }
   let xs = points(big);
-  let (v0, v1, v2, v3) = composition(va, vb, na, nb, xs, levels, y, lambdas);
+  let (v0, v1, v2, v3) = composition[C](cols, next, xs, levels, chals ++ derived, lambdas, air);
   let c0 = off_coset(v0, big);
   let c1 = off_coset(v1, big);
   let c2 = off_coset(v2, big);
   let c3 = off_coset(v3, big);
-  for d in chunks..4 {
+  let d = chunks;
+  while d < 4 {
     if !(is_zero(chunk(c0, levels, d)) and is_zero(chunk(c1, levels, d)) and is_zero(chunk(c2, levels, d))
       and is_zero(chunk(c3, levels, d))) {
       lines.push_back("composition not of low degree");
     }
+    d += 1;
   }
   let chunk_coeffs = [];
   let comp_cols = [];
@@ -445,8 +511,12 @@ pub fn prove_fibonacci(levels: N32, &lines: &List[String]) -> String {
   // 3. The out-of-domain point and the values there.
   let z = challenge(&t);
   let wz = z.scale(w);
-  let t_z = [at(ca, z), at(cb, z)];
-  let t_wz = [at(ca, wz), at(cb, wz)];
+  let t_z = [];
+  let t_wz = [];
+  for k in coeffs {
+    t_z.push_back(at(k, z));
+    t_wz.push_back(at(k, wz));
+  }
   let c_z = [];
   for k in chunk_coeffs {
     c_z.push_back(at4(k, z));
@@ -461,10 +531,10 @@ pub fn prove_fibonacci(levels: N32, &lines: &List[String]) -> String {
   // 4. The DEEP combination F, of degree below n; FRI runs on F(shift y), whose
   //    coefficients are the transform of F's values on the coset without the unshift.
   let gammas = [];
-  for _ in 0..(2 * 2 + chunks) {
+  for _ in 0..(2 * cols.len() + chunks) {
     gammas.push_back(challenge(&t));
   }
-  let (f0, f1, f2, f3) = deep(trace_cols, comp_cols, xs, z, wz, t_z, t_wz, c_z, gammas);
+  let (f0, f1, f2, f3) = deep(cols, comp_cols, xs, z, wz, t_z, t_wz, c_z, gammas);
   let v = bb::root(big);
   let (g0, g1, g2, g3) = (lde::inverse(f0, v, big), lde::inverse(f1, v, big), lde::inverse(f2, v, big), lde::inverse(f3, v, big));
   for d in 1..4 {
@@ -507,10 +577,12 @@ pub fn prove_fibonacci(levels: N32, &lines: &List[String]) -> String {
   for _ in 0..queries {
     let r = index(&t, big - fold_bits);
     let topens = [];
+    let aopens = [];
     let copens = [];
     for k in 0..16 {
       let p = r + k * (1 << (big - fold_bits));
       topens.push_back(opening(&trace_cols, &trace, p));
+      aopens.push_back(opening(&aux_cols, &aux, p));
       copens.push_back(opening(&comp_cols, &comp, p));
     }
     let fopens = [];
@@ -526,12 +598,36 @@ pub fn prove_fibonacci(levels: N32, &lines: &List[String]) -> String {
       rr = g;
     }
     qs.push_back("\{\"row\":{r},\"trace\":" ++ json_list(topens) ++ ",\"comp\":" ++ json_list(copens)
-      ++ ",\"fri\":" ++ json_list(fopens) ++ "}");
+      ++ ",\"fri\":" ++ json_list(fopens) ++ aux_json(challenges, "aux", json_list(aopens)) ++ "}");
   }
 
-  "\{\"public\":[{levels},{bb::from_mont(y)}],\"trace_root\":" ++ json_digest(trace_root)
+  "\{\"public\":" ++ json_values(public) ++ ",\"trace_root\":" ++ json_digest(trace_root)
+    ++ aux_json(challenges, "aux_root", json_digest(aux_root))
     ++ ",\"comp_root\":" ++ json_digest(comp_root) ++ ",\"t_z\":" ++ json_exts(t_z)
     ++ ",\"t_wz\":" ++ json_exts(t_wz) ++ ",\"c_z\":" ++ json_exts(c_z)
     ++ ",\"fri_roots\":" ++ json_list(fri_roots) ++ ",\"final\":" ++ json_exts(final)
     ++ ",\"queries\":" ++ json_list(qs) ++ "}"
+}
+
+/// The Fibonacci example: a proof that the trace of 2^levels rows ends in y.
+pub fn prove_fibonacci(levels: N32, &lines: &List[String]) -> String {
+  let (a, b) = fibonacci(levels);
+  let (y, _) = fib_pair((1 << levels) + 1);
+  lines.push_back("y {bb::from_mont(y)}");
+  prove[_, _](
+    levels,
+    [bb::to_mont(levels), y],
+    [a, b],
+    0,
+    fn* (_: List[Tree], _: List[Ext4]) { ([], []) },
+    fn* (cur: List[N32], next: List[N32], chals: List[Ext4]) { fibonacci_constraints(y, cur, next, chals) },
+    5,
+    1,
+    &lines,
+  )
+}
+
+/// `,"key":value` when there is an auxiliary trace; nothing otherwise.
+fn aux_json(challenges: N32, key: String, value: String) -> String {
+  if challenges == 0 { "" } else { ",\"" ++ key ++ "\":" ++ value }
 }
