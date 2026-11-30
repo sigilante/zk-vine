@@ -9,12 +9,14 @@ that compiles to interaction nets, and runs them on Vine's interaction-net machi
 IVM. The question is the one an interaction-net processor raises: how much work does a
 proving kernel make, and how much of it can run at once?
 
-Every number below comes from one command, `bench/costs.sh`, and every run is first checked
-against an independent Python reference in `ref/`. The field is BabyBear
+The table's rows come from one command, `bench/costs.sh`, and every run is first checked
+against an independent Python reference in `ref/`; the other figures in the text are
+arithmetic on those rows, except one earlier measurement, marked as such. The field is BabyBear
 (p = 15·2²⁷ + 1). Poseidon2 and FRI use RISC Zero's published parameters (width 24; fold
 by 16, blowup 4). All the arithmetic is in the net: the only operations the machine supplies
-are its own 32-bit word operations (add, multiply, the high word of a product, compare),
-the operations any processor has. Field multiplication, the hash, and everything above them
+are its own 32-bit word operations (add, subtract, multiply and the high word of a product,
+compare, bitwise), the kind of operations a processor's ALU provides. Vine's statistics call
+these calls "extrinsic"; the table calls them *N32 ops*. Field multiplication, the hash, and everything above them
 are interaction-net programs.
 
 ## The measurements
@@ -49,34 +51,37 @@ their input and printing a checksum.
 holds its values in a list, the other in a balanced binary tree. At 2¹⁶ points the list
 version needs 4.2 million rounds with about 22 interactions ready on average; the tree version needs 1,317 rounds with 45,000 ready on average, and does 38% fewer
 interactions in all. On the tree, depth grows by about a hundred for each sixteen-fold
-increase in size: it is logarithmic. Nothing in the program says "parallel"; the
-parallelism is in how the data is shaped, and the machine finds it.
+increase in size over the three sizes measured, consistent with logarithmic growth.
+Nothing in the program says "parallel"; the parallelism is in how the data is shaped, and
+reduction exposes it.
 
 **Once the plumbing is gone, what is left is arithmetic.** Poseidon2 first written over
-lists of 24 cost 87,193 interactions a permutation, more than half of it pushing and popping
-lists. Generated as straight-line code over 24 named values, it costs 42,467: about 2.1
-interactions per word operation, the same ratio as a single field operation on its own. The
+lists of 24 cost 87,193 interactions a permutation (an earlier measurement, in `NOTES.md`),
+more than half of it pushing and popping lists. Generated as straight-line code over 24
+named values, it costs 42,467, of which 20,375 are word operations: about 2.1 interactions
+per word operation. The
 lesson generalizes: in an interaction net, data structures are not free, and a kernel is
 fast when its structure is as flat as its arithmetic allows.
 
 **The hash is the critical path.** One permutation is narrow, about 10 interactions ready at
 a time across 4,220 rounds, because each round of Poseidon2 depends on the last. A Merkle
 tree of 2¹⁰ rows is about two thousand permutations, but its depth, 48,716, is close to
-eleven permutations end to end: one per level of the tree, plus a leaf. The work is wide;
-the time is set by the hash's own depth times the tree's height. FRI, which builds a Merkle
-tree each round, inherits the same profile. On a machine with many cores, the transform
+eleven and a half permutations end to end: about one per level of the tree, plus the leaf
+hash. The work is wide; the time is set by the hash's own depth, once per level. FRI builds a
+Merkle tree each round, so its depth, too, is mostly hashing. On a machine with many cores,
+the transform
 and the polynomial arithmetic parallelize almost perfectly, and the hash's sequential depth
 is what remains.
 
-**Word operations are about a third to a half of the work.** The rest is the net copying,
-erasing and routing values. That is the overhead an interaction-net processor exists to
+**Word operations are 30% to 48% of the work.** The rest is structure, copying and
+erasing, which the counts do not separate. That is the overhead an interaction-net processor exists to
 make cheap.
 
 ## What this is not
 
 - **Not a whole prover.** These are its kernels, each checked on its own. There is no
   constraint system, transcript or query phase here.
-- **Not real sizes.** Production provers run traces of hundreds of thousands to millions of rows. The counts here
+- **Not real sizes.** Production provers typically run much longer traces than these. The counts here
   grow roughly in proportion to size (FRI from 2⁹ to 2¹¹: 4.1 times), and breadth-first
   reduction keeps every ready interaction in memory, which at those sizes needs a different
   memory design than the IVM's.

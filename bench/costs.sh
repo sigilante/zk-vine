@@ -15,6 +15,7 @@ printf '%-34s %14s %12s %10s %9s\n' kernel interactions "N32 ops" depth breadth
 row() {
   out=$("$VINE" run "bench/$2" --lib zkvine $3 --breadth-first --no-perf 2>&1)
   want=$(sh -c "$4")
+  [ -n "$want" ] || { echo "EMPTY REFERENCE: $1"; exit 1; }
   case $5 in
     checksum)
       got=$(printf '%s\n' "$out" | head -1 | sed 's/.*checksum = //')
