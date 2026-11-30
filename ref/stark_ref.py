@@ -553,7 +553,11 @@ def _tests():
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "test"
-    if cmd == "prove":
+    if cmd == "stages":
+        proof = prove(Fibonacci(int(sys.argv[2])))
+        print(f"y {proof['public'][1]}")
+        print("trace root", *proof["trace_root"])
+    elif cmd == "prove":
         print(json.dumps(prove(Fibonacci(int(sys.argv[2])))))
     elif cmd == "verify":
         r = verify(json.load(sys.stdin))

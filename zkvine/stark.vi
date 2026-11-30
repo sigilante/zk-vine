@@ -1,0 +1,72 @@
+
+use #zkvine::{babybear as bb, lde, merkle, poseidon2, tree_ntt::Tree};
+
+/// A toy STARK prover (DEEP-ALI with FRI), the counterpart of `ref/stark_ref.py`, which
+/// states the protocol and checks this code value for value. Values are in Montgomery form.
+
+pub const blowup_bits: N32 = 2;
+pub const shift: N32 = 31;
+
+pub type Digest = (N32, N32, N32, N32, N32, N32, N32, N32);
+
+/// F(k) and F(k + 1), the Fibonacci numbers mod p (F(0) = 0, F(1) = 1), by fast doubling.
+pub fn fib_pair(k: N32) -> (N32, N32) {
+  let a = 0;
+  let b = bb::to_mont(1);
+  let two = bb::to_mont(2);
+  let bit = 31;
+  let started = false;
+  while bit != 0 {
+    bit -= 1;
+    if started or (k >> bit) & 1 == 1 {
+      started = true;
+      // (F(m), F(m+1)) -> (F(2m), F(2m+1))
+      let c = bb::mul(a, bb::sub(bb::mul(two, b), a));
+      let d = bb::add(bb::mul(a, a), bb::mul(b, b));
+      if (k >> bit) & 1 == 1 {
+        a = d;
+        b = bb::add(c, d);
+      } else {
+        a = c;
+        b = d;
+      }
+    }
+  }
+  (a, b)
+}
+
+/// The Fibonacci trace of 2^levels rows: a = F(i + 1), b = F(i + 2), so a = b = 1 on the
+/// first row, a' = b and b' = a + b. Each row is computed on its own.
+pub fn fibonacci(levels: N32) -> (Tree, Tree) {
+  (
+    Tree::build(levels, fn* (i: N32) { let (f, _) = fib_pair(i + 1); f }),
+    Tree::build(levels, fn* (i: N32) { let (f, _) = fib_pair(i + 2); f }),
+  )
+}
+
+/// A row's digest and a node's, for Merkle trees and the transcript.
+pub fn leaf(row: List[N32]) -> Digest {
+  poseidon2::digest(row)
+}
+
+pub fn node(a: Digest, b: Digest) -> Digest {
+  poseidon2::compress(a, b)
+}
+
+/// Each column extended by 2^blowup_bits onto the coset `shift` * <v>.
+pub fn extend(columns: List[Tree], levels: N32) -> List[Tree] {
+  let out = [];
+  for c in columns {
+    out.push_back(lde::extend(c, levels, blowup_bits, bb::to_mont(shift)));
+  }
+  out
+}
+
+/// A Merkle tree over the rows of extended columns.
+pub fn commit(columns: List[Tree]) -> merkle::Hashes[Digest] {
+  merkle::commit[Digest, _, _](
+    columns,
+    fn* (row: List[N32]) { leaf(row) },
+    fn* (a: Digest, b: Digest) { node(a, b) },
+  )
+}
