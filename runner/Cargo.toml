@@ -1,6 +1,7 @@
 [package]
 name = "zkvine-run"
 version = "0.0.0"
+license = "MIT"
 edition = "2024"
 description = "Runs an Ivy program on the IVM with zkvine's extrinsics added to the standard ones"
 

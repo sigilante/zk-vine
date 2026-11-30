@@ -276,8 +276,6 @@ root as a stand-in for a transcript. Poseidon2 as an extrinsic, `--breadth-first
 Not written: the transcript, the final polynomial's commitment, the queries (rows and
 truncated paths), and the seal's word order. Not yet judged by a RISC Zero verifier: the
 roots agree with our own reference only.
-(Since written, with the layers above FRI, in a private repository that uses this one;
-the seals made there have been compared with RISC Zero's own.)
 
 ## Division by x - z as a scan, 2026-11-23
 
@@ -337,13 +335,12 @@ when `quotient` began finding the depth itself.
 - Edge cases of the base-field code beyond the one pseudo-random sequence (0, p − 1, and so on).
 - A faster base-field inverse than exponentiation.
 - SHA-256 over a tree or array of bytes instead of a `List`.
-- A licence.
 
 ## Scope (Neal, 2026-11-21)
 
 A new ZK implementation targeting Vine, Hedera and interaction nets, as a demonstration.
 The proof system is **not yet decided**; BabyBear and M31 are the starting fields. Remote:
-`sigilante/zk-vine` (private).
+`sigilante/zk-vine`.
 
 Out of scope here:
 
@@ -390,7 +387,7 @@ Out of scope here:
   a path of another length or an index beyond the tree (it ignored both). The benchmark
   checks both. Tables above re-measured with the root 137 (LDE, `forward_msb`, FRI).
   `Hashes::layer`, `open_msb`, `Tree::at_msb` and `natural` have no check of their own
-  here; they are exercised by a private repository's FRI test. A `Tree` does not record
+  here. A `Tree` does not record
   whether it is indexed least- or most-significant bit first: the caller must know.
   `merkle::commit` does not check that its columns are non-empty and of one shape.
 - 2026-11-23: `divide.vi`: division by x - z as a scan, and evaluation at a point (branch `deep-division`).

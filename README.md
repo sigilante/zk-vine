@@ -61,3 +61,8 @@ VINE=/path/to/vine bench/poseidon2_check.sh  # Poseidon2 in Vine and as an extri
 At n = 2¹⁶ the list NTT runs at depth 4,196,177 and breadth 22; the tree NTT at depth 1,317
 and breadth 45,230, with 38% fewer interactions (re-measured 2026-11-23, after the root of
 unity changed). The table and its conditions are in `NOTES.md`.
+
+## Licence
+
+MIT (see `LICENSE`), © 2026 N. E. Davis / Sigilante. The Poseidon2 round constants are
+read from RISC Zero's published `risc0-zkp` crate (Apache-2.0) by `tools/gen_poseidon2.py`.
