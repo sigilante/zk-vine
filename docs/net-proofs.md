@@ -92,39 +92,44 @@ Three agents: ε (no auxiliary ports), γ and δ (two each). Six rules: γ⋈γ 
 (two links), γ⋈δ commutes (four nodes, four fresh wires), ε meets γ or δ (two erasers), ε⋈ε
 (nothing). Row kinds: an interaction, a link resolution, a link merge, padding.
 
+These counts are those of the executable model in `ledger/model.py` (§8), not estimates.
+
 | Main columns (base field) | Count |
 |---|---:|
+| Row kind selectors (interaction, resolution, merge) | 3 |
 | Kind of each consumed record, one-hot over {ε, γ, δ, link} | 8 |
 | `born` of each consumed record | 2 |
-| Wires of the two records (the shared principal wire once in interaction rows) | 6 |
-| Row kind selectors | 3 |
+| Wires of the two records, three each, each name a pair (k, i) | 12 |
 | Rule selectors, kept as columns so that degrees stay at 3 | 7 |
-| Orientation bit for link rows | 1 |
+| Orientation bits for link rows | 2 |
+| The "other ends" a link row produces, kept as columns for the same reason | 4 |
 | Range-check limbs for `k − born − 1` (two 15-bit limbs per record) | 4 |
-| **Main, total** | **31** |
+| **Main, total** | **42** |
 
 The row index k is preprocessed; fresh names are computed from it.
 
-LogUp terms per row: 2 consumed records, at most 4 produced (γ⋈δ), 4 range lookups: 10. With
-rule selectors as columns, a produced record's fields are degree 2, its fingerprint degree 2,
-and each term's inverse constraint degree 3. Ten inverse columns and one running sum, each in
-the degree-4 extension: **44 base columns**.
-
-| Constraints | Count |
+| Row constraints (base field) | Count |
 |---|---:|
-| Booleans (kinds, row kinds, orientation) | 12 |
-| One kind per record; at most one row kind | 3 |
-| Rule selectors defined from kinds (degree 2) | 7 |
-| Shared principal wire (interaction); link-end equalities (resolution, merge) | 3 |
-| Kinds allowed by the row kind | 3 |
+| Booleans (row kinds, kinds, rule selectors, orientation) | 20 |
+| At most one row kind; one kind per consumed record | 3 |
+| Rule selectors defined from the kinds (degree 3) | 7 |
+| No link in an interaction; a node and a link to resolve; two links to merge | 5 |
+| Shared principal wire (interaction) | 2 |
+| Link-end equalities and other ends (resolution, merge) | 10 |
 | Limb decompositions of `k − born − 1` | 2 |
-| LogUp inverses (extension field: 4 base constraints each) | 10 |
-| Running sum (extension field) | 1 |
-| **Total** | **41, degree at most 3** |
+| **Total** | **49, degree at most 3** |
 
-So about **75 base-field cells per row**, plus a shared 2¹⁵-row range table. Rows per
+LogUp terms per row: 2 consumed records, at most 4 produced (γ⋈δ), 4 range lookups: 10. Every
+gate and every field of a record is of degree at most 2 in the main columns, so a record's
+fingerprint, a random linear combination of its fields, is too, and each term's inverse
+constraint `h·(α − fp) − gate` is of degree 3. Ten inverse columns and one running sum, each in
+the degree-4 extension: **44 base columns** and 11 extension-field constraints. Padding rows
+need no constraints of their own, since every gate is a multiple of a selector.
+
+So about **86 base-field cells per row**, plus a shared 2¹⁵-row range table. Rows per
 interaction are 1 plus the link rows, and each link row removes one live link, so there are at
-most two per annihilation.
+most two per annihilation. On 251 random nets the model used 1.43 rows per interaction in all
+(765 interactions, 325 link rows).
 
 ## 4. The IVM
 
@@ -160,7 +165,8 @@ What the ledger adds:
   value) do not fit a 32-bit parameter, and a wire hidden in a value breaks the slot count.
   The ledger as written covers N32, F32, IO and branch tables only.
 
-That is roughly 70 main and 60 auxiliary columns: **about 130 base cells per row**, plus about
+With wire names as pairs, that is roughly 80 main and 60 auxiliary columns: **about 140 base
+cells per row**, plus about
 10 per interaction for the ALU table. These counts are estimates; the IVM's rules were not
 written out constraint by constraint.
 
@@ -194,8 +200,8 @@ template produces is an allocated node; the review found a counterexample. From 
 | FRI commit phase, 2⁹ | 34,024,167 | 18% | 1.16 | 2.51 |
 
 The bound is between 2.4 and 3.3 rows per interaction. It is loose: it charges a row for
-every allocation and for every link, whether or not one is needed. With about 130 cells a row and 10 for the
-ALU, the ledger costs **at most about 320 to 430 base cells per IVM interaction**. Measuring
+every allocation and for every link, whether or not one is needed. With about 140 cells a row and 10 for the
+ALU, the ledger costs **at most about 350 to 470 base cells per IVM interaction**. Measuring
 the rows exactly (next steps) would tighten this.
 
 ## 5. The baseline: a zkVM running a reducer
@@ -210,8 +216,8 @@ work for every load and store; we have not checked the current width of RISC Zer
 circuit.
 
 Even on generous assumptions (50 instructions per interaction, 100 cells per cycle, a guess),
-the zkVM route costs about 5,000 cells per interaction, against at most about 430 for the
-ledger: a factor of more than ten. At the IVM's own 295 instructions it is about seventy.
+the zkVM route costs about 5,000 cells per interaction, against at most about 470 for the
+ledger: a factor of more than ten. At the IVM's own 295 instructions it is about sixty.
 **The ledger passes the paper test**, with the constraints of §2 and §4 in place.
 
 ## 6. What linearity buys
@@ -238,9 +244,13 @@ the row cap of §2 applies to the whole run. This part is unreviewed.
 
 ## 8. Next steps
 
-1. Write the combinators' AIR as a small executable model: a Python trace generator from
-   `inets` and a constraint checker, with tampered traces that must fail (a rewired resolution,
-   a dropped record, a reused fresh name, an out-of-order consumption).
+1. ~~An executable model of the combinators' AIR.~~ Done: `ledger/model.py` and
+   `ledger/test_model.py` (2026-11-30). Honest traces of 251 random nets are accepted, and
+   249 of them have the same normal form and interaction count as `inets` (the other two the
+   same count); eleven kinds of forged trace are rejected, each by the check aimed at it; the
+   balanced cycle of §1 is accepted when the order check is switched off; every constraint is
+   checked numerically to be of degree at most 3. The model checks what a STARK would prove;
+   it commits to nothing and runs no FRI.
 2. Measure rows per interaction exactly (link rows actually used, template sizes) by
    instrumenting a reducer, replacing the bound of §4.
 3. Measure a reducer in a zkVM for the baseline, replacing the guess of §5.
