@@ -9,8 +9,12 @@ field. Three things differ from the model, which checks a trace in the clear:
 - the row index k is a column, pinned by k = 1 on the first row and k' = k + 1;
 - the order check born < k is a lookup of k - born - 1 into the table 0 .. n - 1, which is
   the column k - 1 itself, with a multiplicity column m: one lookup a record, no limbs.
-  k - born - 1 is below n for every honest record; for born >= k it wraps to p - (born - k)
-  - 1, which is not in the table while n < p - n;
+  The record bus puts every consumed record in the initial net (born 0) or among the
+  produced ones (born = the producing row, at most n), so born is an integer in [0, n];
+  then born >= k makes k - born - 1 wrap to p - (born - k) - 1, which is not in the table
+  while 2n < p - n. The lookup alone would admit born in [p + k - n, p - 1]; it is the
+  bus that excludes it. m needs no constraint: a lookup of a value outside the table is a
+  pole on one side of the range identity and not the other, whatever m is;
 - the LogUp sums are columns of an auxiliary trace, built after the main trace is
   committed from three challenges (alpha and beta for the record bus, alpha_r for the
   range bus): an inverse column for each of the 6 record slots, 2 lookups and the table,
@@ -119,7 +123,10 @@ class Ledger:
         iface = public[2:2 + 2 * count]
         if len(iface) != 2 * count:
             raise ValueError("short")
-        interface = {(iface[2 * j], iface[2 * j + 1]) for j in range(count)}
+        pairs = [(iface[2 * j], iface[2 * j + 1]) for j in range(count)]
+        if any(a >= b for a, b in zip(pairs, pairs[1:])):
+            raise ValueError("interface not strictly sorted")    # one encoding a statement
+        interface = set(pairs)
         initial, i = decode(public, 2 + 2 * count)
         final, i = decode(public, i)
         if i != len(public):
@@ -141,10 +148,32 @@ class Ledger:
             return "initial net not well formed"
         if not M.canonical(self.final) or len(self.final) > 4 * n + len(self.initial):
             return "final net not canonical"
+        slots = {}
+        for _, _, *ws in self.final:
+            for w in ws:
+                if w != M.NONE:
+                    slots[w] = slots.get(w, 0) + 1
+        if any(c > 2 for c in slots.values()):
+            return "final net has a name in more than two slots"
         if not M.is_normal(self.final):
             return "final net not normal"
         if 2 * n >= P - n:
             return "too many rows for the range table"
+        # Every multiplicity on the record bus is below p, so its identity mod p is one of
+        # integers: 6 slots a row, and the public records.
+        if 6 * n + len(self.initial) + len(self.final) >= P:
+            return "too many records for the bus"
+        return True
+
+    def check_challenges(self, chals):
+        """alpha must not be a public record's fingerprint (it would drop out of the sum)."""
+        alpha, beta, _ = chals
+        bp = [[1, 0, 0, 0]]
+        for _ in range(7):
+            bp.append(mul(bp[-1], beta))
+        bp = [E(b) for b in bp]
+        if any(fp(rec, bp).v == list(alpha) for rec in self.initial + self.final):
+            return "challenge hit a public fingerprint"
         return True
 
     # -------------------------------------------------------- the prover's traces
@@ -343,11 +372,7 @@ def _tests():
 
     # A wrong final net: the record bus does not end at its sum.
     good, rows = honest_air(3)
-    wrong = list(good.final)
-    if wrong:
-        kind, born, w0, w1, w2 = wrong[0]
-        wrong[0] = (kind, born, w0, w1, w2)
-        wrong = wrong[1:]
+    wrong = list(good.final)[1:]
     refuses("a final net with a record dropped",
             Ledger(good.log_n, good.interface, good.initial, wrong, rows))
 
@@ -375,5 +400,70 @@ def _tests():
         print(f"cheating prover ({cheat}), the balanced cycle: refused: {why}")
 
 
+def _hostile():
+    """The Chevalier's inputs: none may hang, crash or be accepted."""
+    import copy
+    import time
+    air, _ = honest_air(3)
+    proof = R.prove(air)
+    assert R.verify(proof, Ledger) is True
+
+    # A final net built to make the union-find quadratic: a chain of links with many
+    # nodes on its head. Refused at once (a name in more than two slots).
+    L = 16000
+    a = [(5, i) for i in range(1, L + 2)]
+    final = [(M.LINK, 1, a[i], a[i + 1], M.NONE) for i in range(L)] + \
+        [(M.CON, 1, (6, j), a[0], a[0]) for j in range(1, L + 1)]
+    t0 = time.time()
+    why = R.verify({"public": [25, 0, 0] + encode(final)}, Ledger)
+    assert why is not True and time.time() - t0 < 5, why
+    print(f"refused in {time.time() - t0:.1f} s: the quadratic union-find statement: {why}")
+    # A long chain the slot bound allows: path compression keeps it near-linear.
+    L = 200000
+    a = [(5, i) for i in range(1, L + 2)]
+    chain = [(M.LINK, 1, a[i], a[i + 1], M.NONE) for i in range(L)]
+    t0 = time.time()
+    M.is_normal(chain + [(M.CON, 1, a[0], (7, 1), (7, 2)), (M.CON, 1, a[-1], (7, 3), (7, 4))])
+    assert time.time() - t0 < 10
+    print(f"a chain of {L:,} links contracted in {time.time() - t0:.1f} s")
+
+    # Trace sizes that are not small non-negative ints.
+    for log_n in (2**40, -1, 3.0, True, 26, 1):
+        why = R.verify({"public": [log_n, 0, 0, 0]}, Ledger)
+        assert why is not True
+        print(f"refused: log_n = {log_n!r}: {why}")
+
+    # Aliases and stray values: each one changed proof must be refused.
+    def changed(what, f):
+        bad = copy.deepcopy(proof)
+        f(bad)
+        why = R.verify(bad, Ledger)
+        assert why is not True, f"accepted: {what}"
+        print(f"refused: {what}: {why}")
+
+    def plus(lst, i, by):
+        lst[i] = lst[i] + by
+    changed("an opened trace value written as v + p", lambda b: plus(b["queries"][0]["trace"][0][0], 0, P))
+    changed("an opened trace value written as v - p", lambda b: plus(b["queries"][0]["trace"][0][0], 1, -P))
+    changed("a value at z written as v + p", lambda b: plus(b["t_z"][0], 0, P))
+    changed("a final coefficient written as v + 5p", lambda b: plus(b["final"][0], 0, 5 * P))
+    changed("a Merkle sibling written as v + p", lambda b: plus(b["queries"][0]["trace"][0][1][0], 0, P))
+    changed("a query row as a float", lambda b: b["queries"][0].__setitem__("row", float(b["queries"][0]["row"])))
+    changed("a fifth coordinate on a value at z", lambda b: b["t_z"][0].append(7))
+    changed("a 0/1 trace value as a bool",
+            lambda b: b["queries"][0]["trace"][0][0].__setitem__(0, bool(b["queries"][0]["trace"][0][0][0] < 2)))
+    changed("an extra field", lambda b: b.__setitem__("note", 1))
+    pub = air.public()
+    count = pub[1]
+    if count:
+        dup = pub[:2 + 2 * count] + pub[2:4] + pub[2 + 2 * count:]
+        dup[1] += 1
+        changed("a duplicated interface entry", lambda b: b.__setitem__("public", dup))
+
+
 if __name__ == "__main__":
-    _tests()
+    if sys.argv[1:] == ["hostile"]:
+        _hostile()
+    else:
+        _tests()
+        _hostile()

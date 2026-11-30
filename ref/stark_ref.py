@@ -216,6 +216,9 @@ class Fibonacci:
     def check_public(self):
         return True
 
+    def check_challenges(self, chals):
+        return True
+
     def trace(self):
         n = 1 << self.log_n
         a, b, rows = 1, 1, []
@@ -432,8 +435,87 @@ def prove(air, honest=True):
 
 # ---------------------------------------------------------------- the verifier
 
+def _canon(x):
+    return type(x) is int and 0 <= x < P
+
+
+def _values(xs, length=None):
+    """A list of canonical field elements (ints in [0, p); no bools, floats or aliases)."""
+    return type(xs) is list and (length is None or len(xs) == length) and all(map(_canon, xs))
+
+
+def _list_of(xs, ok, length=None):
+    return type(xs) is list and (length is None or len(xs) == length) and all(ok(x) for x in xs)
+
+
+def _ext(x):
+    return _values(x, 4)
+
+
+def _digest(x):
+    return _values(x, 8)
+
+
+def _opening(width, depth):
+    return lambda o: type(o) is list and len(o) == 2 and _values(o[0], width) \
+        and _list_of(o[1], _digest, depth)
+
+
+def well_formed(proof, air):
+    """Every value the right type, length and canonical: one encoding per proof, and
+    nothing absorbed into the transcript that the checks below do not read."""
+    log_n = air.log_n
+    log_big = log_n + BLOWUP_BITS
+    D = chunks_of(air)
+    cols = air.width + air.aux_width
+    rounds, levels = 0, log_n
+    while levels > FINAL_BITS:
+        rounds, levels = rounds + 1, levels - 4
+    keys = {"public", "trace_root", "comp_root", "t_z", "t_wz", "c_z", "fri_roots", "final",
+            "queries"} | ({"aux_root"} if air.challenges else set())
+    if type(proof) is not dict or set(proof) != keys:
+        return "wrong fields"
+    if not (_digest(proof["trace_root"]) and _digest(proof["comp_root"])
+            and (not air.challenges or _digest(proof["aux_root"]))):
+        return "malformed root"
+    if not (_list_of(proof["t_z"], _ext, cols) and _list_of(proof["t_wz"], _ext, cols)
+            and _list_of(proof["c_z"], _ext, D)):
+        return "malformed out-of-domain values"
+    if not (_list_of(proof["fri_roots"], _digest, rounds)
+            and _list_of(proof["final"], _ext, 1 << levels)):
+        return "wrong FRI shape"
+    qkeys = {"row", "trace", "comp", "fri"} | ({"aux"} if air.challenges else set())
+    for q in proof["queries"] if type(proof["queries"]) is list else [None]:
+        if type(q) is not dict or set(q) != qkeys or not _canon(q["row"]):
+            return "malformed query"
+        if not (_list_of(q["trace"], _opening(air.width, log_big), FOLD)
+                and _list_of(q["comp"], _opening(4 * D, log_big), FOLD)
+                and (not air.challenges or _list_of(q["aux"], _opening(air.aux_width, log_big), FOLD))):
+            return "malformed opening"
+        if type(q["fri"]) is not list or len(q["fri"]) != rounds:
+            return "wrong number of FRI openings"
+        size = 1 << log_big
+        for o in q["fri"]:
+            if not _opening(4 * FOLD, (size // FOLD).bit_length() - 1)(o):
+                return "malformed FRI opening"
+            size //= FOLD
+    return True
+
+
 def verify(proof, air_class=Fibonacci):
-    """True, or the reason the proof is refused."""
+    """True, or the reason the proof is refused. Never raises on any input."""
+    try:
+        return _verify(proof, air_class)
+    except Exception as e:                       # a backstop: the checks should refuse first
+        return f"malformed proof ({type(e).__name__})"
+
+
+def _verify(proof, air_class):
+    if type(proof) is not dict or not _values(proof.get("public")) or not proof["public"]:
+        return "malformed statement"
+    log_n = proof["public"][0]
+    if not 2 <= log_n <= 25:
+        return "trace size out of range"
     try:
         air = air_class.from_public(proof["public"])
     except (ValueError, TypeError, IndexError, KeyError, AssertionError):
@@ -441,9 +523,9 @@ def verify(proof, air_class=Fibonacci):
     ok = air.check_public()
     if ok is not True:
         return f"statement refused: {ok}"
-    log_n = air.log_n
-    if not 2 <= log_n <= 25:
-        return "trace size out of range"
+    ok = well_formed(proof, air)
+    if ok is not True:
+        return ok
     n = 1 << log_n
     log_big = log_n + BLOWUP_BITS
     big = 1 << log_big
@@ -455,8 +537,9 @@ def verify(proof, air_class=Fibonacci):
     t.absorb(proof["trace_root"])
     chals = [t.ext() for _ in range(air.challenges)]
     if air.challenges:
-        if "aux_root" not in proof:
-            return "no auxiliary commitment"
+        ok = air.check_challenges(chals)
+        if ok is not True:
+            return ok
         t.absorb(proof["aux_root"])
     lambdas = [t.ext() for _ in range(constraint_count(air, chals))]
     t.absorb(proof["comp_root"])

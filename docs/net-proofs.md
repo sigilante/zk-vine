@@ -40,7 +40,8 @@ Every wire joins exactly two ports. So a reduction can be stated as a **ledger**
   public, and the verifier computes their terms.
 - **Order.** Balance alone is not enough: it admits a "reduction" in which row 5 consumes
   what row 7 produces and row 7 what row 5 produces. Each row therefore checks `born < k` for
-  both records it consumes, by range-checking `k − born − 1` in [0, 2³⁰).
+  both records it consumes, by range-checking `k − born − 1` in [0, 2³⁰). (The STARK of §9
+looks it up in the n-row table of row indices instead.)
 - **Fusion.** An annihilation joins wires: the wire on one node's auxiliary port is joined to
   the wire on the other's. Names cannot be merged in place, so the row produces a **link**
   record `(a, b)` saying the two wires are one: an identity agent with two slots. A later row
@@ -263,3 +264,36 @@ the row cap of §2 applies to the whole run. This part is unreviewed.
    instrumenting a reducer, replacing the bound of §4.
 3. Measure a reducer in a zkVM for the baseline, replacing the guess of §5.
 4. Review §6 (the Chevalier).
+5. ~~Prove the AIR with a STARK.~~ Done for small nets (2026-12-01); see §9.
+
+## 9. As built: the STARK
+
+`ref/ledger_stark.py` puts the model's AIR on a toy STARK (`ref/stark_ref.py`: DEEP-ALI and
+FRI over BabyBear, Poseidon2 transcript, 32 queries, blowup 4, no grinding: a
+demonstration's parameters, not a security claim), and `zkvine/ledger_air.vi` is the same
+prover in Vine. The row constraints and record slots are the model's. Three things differ
+from §3:
+
+- **The row index is a column**, k = 1 on the first row and k' = k + 1, not preprocessed.
+- **The order check is a lookup, not limbs.** k − born − 1 is looked up in the table
+  {k − 1} = {0, …, n − 1}, the row-index column itself, with a multiplicity column m: one
+  lookup a record, no limb columns, no 2¹⁵-row table. The record bus puts every consumed
+  record in the initial net (born 0) or among the produced ones (born = the producing row
+  ≤ n), so born is an integer in [0, n], and born ≥ k wraps k − born − 1 to at least p − n,
+  outside the table while 3n < p. The lookup alone would not exclude born in
+  [p + k − n, p − 1]; the bus does. m needs no constraint. (Reviewed by the Wizard.)
+- **The LogUp sums are an auxiliary trace**, built after the main trace is committed from
+  three challenges: inverse columns for the 6 record slots, the 2 lookups and the table, and
+  running sums Z (records, ending at the public nets' sum) and R (range, ending at 0). That is
+  40 main and 44 auxiliary base columns, 64 constraints, degree 3, the composition in 2
+  chunks.
+
+The verifier also bounds the statement: n ≤ 2²⁵; at most two slots per name in the final net
+(a final net built otherwise made the normality check quadratic, found by the Chevalier);
+6n plus the public records below p, so the bus's multiplicities are integers; one canonical
+encoding of every value, so a proof has one form.
+
+Measured (`bench/ledger_check.sh`): at 2³, 2⁴ and 2⁵ rows, including a 31-row reduction of
+23 interactions, the Vine prover's proof equals the Python reference's value for value and the
+Python verifier accepts it. At 2⁹ rows (the same 31-row reduction, padded, so that FRI folds
+once) it takes 3.09 billion interactions, 66 s and a 13.6 GB heap (`--heap 24G`).

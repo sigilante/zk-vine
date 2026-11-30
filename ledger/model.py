@@ -128,9 +128,12 @@ def contract(records, prefer=()):
     parent = {}
 
     def find(w):
-        while parent.get(w, w) != w:
-            w = parent[w]
-        return w
+        root = w
+        while parent.get(root, root) != root:
+            root = parent[root]
+        while w != root:                    # path compression: near-linear on any input
+            parent[w], w = root, parent[w]
+        return root
 
     for kind, _, a, b, _ in records:
         if kind == LINK:
