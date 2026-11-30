@@ -1,5 +1,5 @@
 
-use #zkvine::{babybear as bb, lde, merkle, poseidon2, tree_ntt::Tree};
+use #zkvine::{babybear as bb, ext4::Ext4, fri, fri::Poly, lde, merkle, poseidon2, tree_ntt::Tree};
 
 /// A toy STARK prover (DEEP-ALI with FRI), the counterpart of `ref/stark_ref.py`, which
 /// states the protocol and checks this code value for value. Values are in Montgomery form.
@@ -69,4 +69,469 @@ pub fn commit(columns: List[Tree]) -> merkle::Hashes[Digest] {
     fn* (row: List[N32]) { leaf(row) },
     fn* (a: Digest, b: Digest) { node(a, b) },
   )
+}
+
+// ---------------------------------------------------------------- the transcript
+
+/// The Poseidon2 transcript: a state of 8 elements; absorbing hashes the state with the
+/// elements, and a challenge hashes it with a tag (1 for an extension element, 2 for an
+/// index) and reads the new state.
+pub fn absorb(&state: &List[N32], elems: List[N32]) {
+  state = poseidon2::hash(state ++ elems);
+}
+
+pub fn absorb_digest(&state: &List[N32], (d0, d1, d2, d3, d4, d5, d6, d7): Digest) {
+  absorb(&state, [d0, d1, d2, d3, d4, d5, d6, d7]);
+}
+
+pub fn absorb_ext(&state: &List[N32], Ext4((e0, e1, e2, e3)): Ext4) {
+  absorb(&state, [e0, e1, e2, e3]);
+}
+
+pub fn challenge(&state: &List[N32]) -> Ext4 {
+  state = poseidon2::hash(state ++ [bb::one]);
+  let (e0, e1, e2, e3, _, _, _, _) = poseidon2::tuple(state);
+  Ext4((e0, e1, e2, e3))
+}
+
+pub fn index(&state: &List[N32], bits: N32) -> N32 {
+  state = poseidon2::hash(state ++ [bb::to_mont(2)]);
+  let (e0, _, _, _, _, _, _, _) = poseidon2::tuple(state);
+  bb::from_mont(e0) & ((1 << bits) - 1)
+}
+
+// ---------------------------------------------------------------- polynomials
+
+/// The coefficients of a column given by its values on H = <w>, w of order 2^levels.
+pub fn coefficients(values: Tree, levels: N32) -> Tree {
+  lde::inverse(values, bb::root(levels), levels)
+}
+
+/// The values of a polynomial of degree below 2^levels on the extended coset.
+pub fn on_coset(coefficients: Tree, levels: N32) -> Tree {
+  lde::evaluate(coefficients, levels, blowup_bits, bb::to_mont(shift))
+}
+
+/// The coefficients of the polynomial whose values on the extended coset of 2^levels
+/// points are given.
+pub fn off_coset(values: Tree, levels: N32) -> Tree {
+  lde::shift(lde::inverse(values, bb::root(levels), levels), bb::inv(bb::to_mont(shift)))
+}
+
+/// The points of the extended coset, shift * v^i, as a tree like the values.
+pub fn points(levels: N32) -> Tree {
+  let s = bb::to_mont(shift);
+  lde::shift(Tree::build(levels, fn* (_: N32) { s }), bb::root(levels))
+}
+
+/// A polynomial with base-field coefficients at an extension point: the even and odd
+/// coefficients are the two children, so p(x) = even(x^2) + x odd(x^2).
+pub fn at(coefficients: Tree, x: Ext4) -> Ext4 {
+  match coefficients {
+    Tree::Leaf(c) { Ext4::from_base(c) }
+    Tree::Node(even, odd) {
+      let x2 = x.mul(x);
+      at(even, x2).add(x.mul(at(odd, x2)))
+    }
+  }
+}
+
+/// A polynomial with extension coefficients, given coordinate by coordinate, at x.
+pub fn at4((c0, c1, c2, c3): (Tree, Tree, Tree, Tree), x: Ext4) -> Ext4 {
+  let u = Ext4((0, bb::one, 0, 0));
+  let u2 = u.mul(u);
+  at(c0, x).add(u.mul(at(c1, x))).add(u2.mul(at(c2, x))).add(u2.mul(u).mul(at(c3, x)))
+}
+
+/// Chunk `d` of a coefficient tree 2 levels deeper than `depth`: coefficients d n to
+/// (d + 1) n - 1, n = 2^depth. In a tree indexed least-significant bit first those are
+/// the high bits, met last.
+pub fn chunk(tree: Tree, depth: N32, d: N32) -> Tree {
+  if depth == 0 {
+    select(tree, d, blowup_bits)
+  } else {
+    match tree {
+      Tree::Leaf(x) { Tree::Leaf(x) }
+      Tree::Node(l, r) { Tree::Node(chunk(l, depth - 1, d), chunk(r, depth - 1, d)) }
+    }
+  }
+}
+
+fn select(tree: Tree, d: N32, bits: N32) -> Tree {
+  if bits == 0 {
+    tree
+  } else {
+    match tree {
+      Tree::Leaf(x) { Tree::Leaf(x) }
+      Tree::Node(l, r) {
+        if d & 1 == 0 {
+          select(l, d >> 1, bits - 1)
+        } else {
+          select(r, d >> 1, bits - 1)
+        }
+      }
+    }
+  }
+}
+
+pub fn is_zero(tree: Tree) -> Bool {
+  match tree {
+    Tree::Leaf(x) { x == 0 }
+    Tree::Node(l, r) { is_zero(l) and is_zero(r) }
+  }
+}
+
+// ---------------------------------------------------------------- the Fibonacci AIR
+
+/// a' = b, b' = a + b on every row but the last; a = b = 1 on the first row; b = y on
+/// the last. Constraint k is weighted by lambda k, in this order.
+pub const constraints: N32 = 5;
+pub const chunks: N32 = 1;
+
+/// The composition polynomial's values on the extended coset, coordinate by coordinate,
+/// from the trace's values there (a, b) and at w x (a2, b2).
+pub fn composition(
+  a: Tree,
+  b: Tree,
+  a2: Tree,
+  b2: Tree,
+  xs: Tree,
+  levels: N32,
+  y: N32,
+  lambdas: List[Ext4],
+) -> (Tree, Tree, Tree, Tree) {
+  let last = bb::inv(bb::root(levels));
+  compose(a, b, a2, b2, xs, 1 << levels, last, y, lambdas)
+}
+
+fn compose(
+  a: Tree,
+  b: Tree,
+  a2: Tree,
+  b2: Tree,
+  xs: Tree,
+  n: N32,
+  last: N32,
+  y: N32,
+  lambdas: List[Ext4],
+) -> (Tree, Tree, Tree, Tree) {
+  match (a, b, a2, b2, xs) {
+    (Tree::Leaf(a), Tree::Leaf(b), Tree::Leaf(a2), Tree::Leaf(b2), Tree::Leaf(x)) {
+      let one = bb::one;
+      let on_rows = bb::mul(bb::sub(x, last), bb::inv(bb::sub(bb::pow(x, n), one)));
+      let at_first = bb::inv(bb::sub(x, one));
+      let at_last = bb::inv(bb::sub(x, last));
+      let values = [
+        bb::mul(bb::sub(a2, b), on_rows),
+        bb::mul(bb::sub(b2, bb::add(a, b)), on_rows),
+        bb::mul(bb::sub(a, one), at_first),
+        bb::mul(bb::sub(b, one), at_first),
+        bb::mul(bb::sub(b, y), at_last),
+      ];
+      let total = Ext4::zero;
+      for lambda in lambdas {
+        total = total.add(lambda.scale(values.pop_front().or_use(0)));
+      }
+      let Ext4((t0, t1, t2, t3)) = total;
+      (Tree::Leaf(t0), Tree::Leaf(t1), Tree::Leaf(t2), Tree::Leaf(t3))
+    }
+    (Tree::Node(a0, a1), Tree::Node(b0, b1), Tree::Node(c0, c1), Tree::Node(d0, d1), Tree::Node(x0, x1)) {
+      let (l0, l1, l2, l3) = compose(a0, b0, c0, d0, x0, n, last, y, lambdas);
+      let (r0, r1, r2, r3) = compose(a1, b1, c1, d1, x1, n, last, y, lambdas);
+      (Tree::Node(l0, r0), Tree::Node(l1, r1), Tree::Node(l2, r2), Tree::Node(l3, r3))
+    }
+    _ { debug::error("compose: trees of different shapes") }
+  }
+}
+
+// ---------------------------------------------------------------- the DEEP combination
+
+/// F at each point of the extended coset, coordinate by coordinate: for each trace column
+/// gamma (T - T(z)) / (x - z) + gamma' (T - T(w z)) / (x - w z), and for each chunk of the
+/// composition gamma (C_d - C_d(z)) / (x - z). `trace` and `comp` are the columns as
+/// committed (the composition's four coordinates per chunk).
+pub fn deep(
+  trace: List[Tree],
+  comp: List[Tree],
+  xs: Tree,
+  z: Ext4,
+  wz: Ext4,
+  t_z: List[Ext4],
+  t_wz: List[Ext4],
+  c_z: List[Ext4],
+  gammas: List[Ext4],
+) -> (Tree, Tree, Tree, Tree) {
+  match xs {
+    Tree::Leaf(x) {
+      let row = [];
+      for c in trace {
+        match c { Tree::Leaf(v) { row.push_back(v); } _ {} }
+      }
+      let crow = [];
+      for c in comp {
+        match c { Tree::Leaf(v) { crow.push_back(v); } _ {} }
+      }
+      let at = Ext4::from_base(x);
+      let inv_z = at.sub(z).inv();
+      let inv_wz = at.sub(wz).inv();
+      let total = Ext4::zero;
+      for tv in row {
+        let t = Ext4::from_base(tv);
+        let g0 = gammas.pop_front().or_use(Ext4::zero);
+        let g1 = gammas.pop_front().or_use(Ext4::zero);
+        let a = t_z.pop_front().or_use(Ext4::zero);
+        let b = t_wz.pop_front().or_use(Ext4::zero);
+        total = total.add(g0.mul(t.sub(a).mul(inv_z))).add(g1.mul(t.sub(b).mul(inv_wz)));
+      }
+      while crow.len() != 0 {
+        let e0 = crow.pop_front().or_use(0);
+        let e1 = crow.pop_front().or_use(0);
+        let e2 = crow.pop_front().or_use(0);
+        let e3 = crow.pop_front().or_use(0);
+        let g = gammas.pop_front().or_use(Ext4::zero);
+        let c = c_z.pop_front().or_use(Ext4::zero);
+        total = total.add(g.mul(Ext4((e0, e1, e2, e3)).sub(c).mul(inv_z)));
+      }
+      let Ext4((f0, f1, f2, f3)) = total;
+      (Tree::Leaf(f0), Tree::Leaf(f1), Tree::Leaf(f2), Tree::Leaf(f3))
+    }
+    Tree::Node(x0, x1) {
+      let (tl, tr) = halves(trace);
+      let (cl, cr) = halves(comp);
+      let (l0, l1, l2, l3) = deep(tl, cl, x0, z, wz, t_z, t_wz, c_z, gammas);
+      let (r0, r1, r2, r3) = deep(tr, cr, x1, z, wz, t_z, t_wz, c_z, gammas);
+      (Tree::Node(l0, r0), Tree::Node(l1, r1), Tree::Node(l2, r2), Tree::Node(l3, r3))
+    }
+  }
+}
+
+fn halves(trees: List[Tree]) -> (List[Tree], List[Tree]) {
+  let lefts = [];
+  let rights = [];
+  for tree in trees {
+    match tree {
+      Tree::Node(l, r) {
+        lefts.push_back(l);
+        rights.push_back(r);
+      }
+      _ { debug::error("halves: a leaf beside a node") }
+    }
+  }
+  (lefts, rights)
+}
+
+// ---------------------------------------------------------------- openings and output
+
+/// The value at `index` of a tree indexed least-significant bit first.
+pub fn at_lsb(&tree: &Tree, index: N32) -> N32 {
+  match &tree {
+    &Tree::Leaf(x) { x }
+    &Tree::Node(l, r) {
+      if index & 1 == 0 {
+        at_lsb(&l, index >> 1)
+      } else {
+        at_lsb(&r, index >> 1)
+      }
+    }
+  }
+}
+
+pub fn json_list(items: List[String]) -> String {
+  "[" ++ items.join(",") ++ "]"
+}
+
+pub fn json_values(values: List[N32]) -> String {
+  let out = [];
+  for x in values {
+    out.push_back("{bb::from_mont(x)}");
+  }
+  json_list(out)
+}
+
+pub fn json_digest((d0, d1, d2, d3, d4, d5, d6, d7): Digest) -> String {
+  json_values([d0, d1, d2, d3, d4, d5, d6, d7])
+}
+
+pub fn json_ext(Ext4((e0, e1, e2, e3)): Ext4) -> String {
+  json_values([e0, e1, e2, e3])
+}
+
+pub fn json_exts(es: List[Ext4]) -> String {
+  let out = [];
+  for e in es {
+    out.push_back(json_ext(e));
+  }
+  json_list(out)
+}
+
+pub fn json_path(path: List[Digest]) -> String {
+  let out = [];
+  for d in path {
+    out.push_back(json_digest(d));
+  }
+  json_list(out)
+}
+
+/// A row of `columns` at `index` (indexed least-significant bit first) and its path in
+/// `tree`, as JSON.
+fn opening(&columns: &List[Tree], &tree: &merkle::Hashes[Digest], index: N32) -> String {
+  let row = [];
+  for c in columns {
+    row.push_back(at_lsb(&c, index));
+  }
+  json_list([json_values(row), json_path(tree.open(index))])
+}
+
+// ---------------------------------------------------------------- the prover
+
+pub const fold_bits: N32 = 4;
+pub const final_bits: N32 = 8;
+pub const queries: N32 = 32;
+
+/// A proof that the Fibonacci trace of 2^levels rows ends in y, as the JSON that
+/// `ref/stark_ref.py verify` reads. The values the reference's `stages` prints are pushed
+/// onto `lines` as they are found.
+pub fn prove_fibonacci(levels: N32, &lines: &List[String]) -> String {
+  let big = levels + blowup_bits;
+  let w = bb::root(levels);
+  let (a, b) = fibonacci(levels);
+  let (y, _) = fib_pair((1 << levels) + 1);
+  lines.push_back("y {bb::from_mont(y)}");
+  let t = [0, 0, 0, 0, 0, 0, 0, 0];
+  absorb(&t, [bb::to_mont(levels), y]);
+
+  // 1. The trace, extended and committed.
+  let ca = coefficients(a, levels);
+  let cb = coefficients(b, levels);
+  let va = on_coset(ca, levels);
+  let vb = on_coset(cb, levels);
+  let trace_cols = [va, vb];
+  let trace = commit(trace_cols);
+  let trace_root = trace.root();
+  lines.push_back("trace root " ++ json_digest(trace_root));
+  absorb_digest(&t, trace_root);
+
+  // 2. The composition polynomial, split into chunks of degree below n and committed.
+  let lambdas = [];
+  for _ in 0..constraints {
+    lambdas.push_back(challenge(&t));
+  }
+  let na = on_coset(lde::shift(ca, w), levels);
+  let nb = on_coset(lde::shift(cb, w), levels);
+  let xs = points(big);
+  let (v0, v1, v2, v3) = composition(va, vb, na, nb, xs, levels, y, lambdas);
+  let c0 = off_coset(v0, big);
+  let c1 = off_coset(v1, big);
+  let c2 = off_coset(v2, big);
+  let c3 = off_coset(v3, big);
+  for d in chunks..4 {
+    if !(is_zero(chunk(c0, levels, d)) and is_zero(chunk(c1, levels, d)) and is_zero(chunk(c2, levels, d))
+      and is_zero(chunk(c3, levels, d))) {
+      lines.push_back("composition not of low degree");
+    }
+  }
+  let chunk_coeffs = [];
+  let comp_cols = [];
+  for d in 0..chunks {
+    let (k0, k1, k2, k3) = (chunk(c0, levels, d), chunk(c1, levels, d), chunk(c2, levels, d), chunk(c3, levels, d));
+    chunk_coeffs.push_back((k0, k1, k2, k3));
+    comp_cols = comp_cols ++ [on_coset(k0, levels), on_coset(k1, levels), on_coset(k2, levels), on_coset(k3, levels)];
+  }
+  let comp = commit(comp_cols);
+  let comp_root = comp.root();
+  lines.push_back("composition root " ++ json_digest(comp_root));
+  absorb_digest(&t, comp_root);
+
+  // 3. The out-of-domain point and the values there.
+  let z = challenge(&t);
+  let wz = z.scale(w);
+  let t_z = [at(ca, z), at(cb, z)];
+  let t_wz = [at(ca, wz), at(cb, wz)];
+  let c_z = [];
+  for k in chunk_coeffs {
+    c_z.push_back(at4(k, z));
+  }
+  for e in t_z ++ t_wz ++ c_z {
+    absorb_ext(&t, e);
+  }
+  lines.push_back("t_z " ++ json_exts(t_z));
+  lines.push_back("t_wz " ++ json_exts(t_wz));
+  lines.push_back("c_z " ++ json_exts(c_z));
+
+  // 4. The DEEP combination F, of degree below n; FRI runs on F(shift y), whose
+  //    coefficients are the transform of F's values on the coset without the unshift.
+  let gammas = [];
+  for _ in 0..(2 * 2 + chunks) {
+    gammas.push_back(challenge(&t));
+  }
+  let (f0, f1, f2, f3) = deep(trace_cols, comp_cols, xs, z, wz, t_z, t_wz, c_z, gammas);
+  let v = bb::root(big);
+  let (g0, g1, g2, g3) = (lde::inverse(f0, v, big), lde::inverse(f1, v, big), lde::inverse(f2, v, big), lde::inverse(f3, v, big));
+  for d in 1..4 {
+    if !(is_zero(chunk(g0, levels, d)) and is_zero(chunk(g1, levels, d)) and is_zero(chunk(g2, levels, d))
+      and is_zero(chunk(g3, levels, d))) {
+      lines.push_back("DEEP combination not of low degree");
+    }
+  }
+  let poly = Poly((chunk(g0, levels, 0), chunk(g1, levels, 0), chunk(g2, levels, 0), chunk(g3, levels, 0)));
+
+  // 5. FRI: commit and fold until at most 2^final_bits coefficients.
+  let rounds = [];
+  let fri_roots = [];
+  let level = levels;
+  while level > final_bits {
+    let values = fri::evaluate(poly, level);
+    let tree = commit(fri::columns(values));
+    let root = tree.root();
+    fri_roots.push_back(json_digest(root));
+    absorb_digest(&t, root);
+    let mix = challenge(&t);
+    rounds.push_back((fri::columns(values), tree, level));
+    poly = fri::fold(poly, mix);
+    level -= fold_bits;
+  }
+  lines.push_back("fri roots " ++ json_list(fri_roots));
+  let Poly((p0, p1, p2, p3)) = poly;
+  let final = [];
+  let (n0, n1, n2, n3) = (p0.natural(), p1.natural(), p2.natural(), p3.natural());
+  while n0.len() != 0 {
+    let e = Ext4((n0.pop_front().or_use(0), n1.pop_front().or_use(0), n2.pop_front().or_use(0), n3.pop_front().or_use(0)));
+    absorb_ext(&t, e);
+    final.push_back(e);
+  }
+  lines.push_back("final " ++ json_exts(final));
+
+  // 6. Queries: a row of the first FRI layer, the 16 positions of its coset in the trace
+  //    and the composition, and the row of each layer the fold leads to.
+  let qs = [];
+  for _ in 0..queries {
+    let r = index(&t, big - fold_bits);
+    let topens = [];
+    let copens = [];
+    for k in 0..16 {
+      let p = r + k * (1 << (big - fold_bits));
+      topens.push_back(opening(&trace_cols, &trace, p));
+      copens.push_back(opening(&comp_cols, &comp, p));
+    }
+    let fopens = [];
+    let rr = r;
+    for (cols, tree, lv) in rounds {
+      let rows_bits = lv + blowup_bits - fold_bits;
+      let g = rr & ((1 << rows_bits) - 1);
+      let row = [];
+      for c in cols {
+        row.push_back(c.at_msb(g, rows_bits));
+      }
+      fopens.push_back(json_list([json_values(row), json_path(tree.open_msb(g, rows_bits).reversed())]));
+      rr = g;
+    }
+    qs.push_back("\{\"row\":{r},\"trace\":" ++ json_list(topens) ++ ",\"comp\":" ++ json_list(copens)
+      ++ ",\"fri\":" ++ json_list(fopens) ++ "}");
+  }
+
+  "\{\"public\":[{levels},{bb::from_mont(y)}],\"trace_root\":" ++ json_digest(trace_root)
+    ++ ",\"comp_root\":" ++ json_digest(comp_root) ++ ",\"t_z\":" ++ json_exts(t_z)
+    ++ ",\"t_wz\":" ++ json_exts(t_wz) ++ ",\"c_z\":" ++ json_exts(c_z)
+    ++ ",\"fri_roots\":" ++ json_list(fri_roots) ++ ",\"final\":" ++ json_exts(final)
+    ++ ",\"queries\":" ++ json_list(qs) ++ "}"
 }

@@ -557,6 +557,10 @@ if __name__ == "__main__":
         proof = prove(Fibonacci(int(sys.argv[2])))
         print(f"y {proof['public'][1]}")
         print("trace root", *proof["trace_root"])
+        print("composition root", *proof["comp_root"])
+        for name in ("t_z", "t_wz", "c_z"):
+            for k, e in enumerate(proof[name]):
+                print(f"{name} {k}", *e)
     elif cmd == "prove":
         print(json.dumps(prove(Fibonacci(int(sys.argv[2])))))
     elif cmd == "verify":

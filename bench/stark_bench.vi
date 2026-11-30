@@ -1,24 +1,17 @@
 
-use #zkvine::{babybear as bb, stark};
+use #zkvine::stark;
 
 #[configurable]
 const log_n: N32 = 9;
 
-fn plain((d0, d1, d2, d3, d4, d5, d6, d7): stark::Digest) -> String {
-  let out = [];
-  for x in [d0, d1, d2, d3, d4, d5, d6, d7] {
-    out.push_back("{bb::from_mont(x)}");
-  }
-  out.join(" ")
-}
-
-/// The STARK prover for the Fibonacci example, stage by stage; `ref/stark_ref.py stages
-/// LOG_N` prints the same lines.
+/// The STARK prover for the Fibonacci example. Prints the values that
+/// `ref/stark_ref.py stages LOG_N` prints, then the proof as one line of JSON after
+/// "proof ", for `ref/stark_ref.py verify`.
 pub fn main(&io: &IO) {
-  let (a, b) = stark::fibonacci(log_n);
-  let (y, _) = stark::fib_pair((1 << log_n) + 1);
-  io.println("y {bb::from_mont(y)}");
-  let extended = stark::extend([a, b], log_n);
-  let tree = stark::commit(extended);
-  io.println("trace root {plain(tree.root())}");
+  let lines = [];
+  let proof = stark::prove_fibonacci(log_n, &lines);
+  for line in lines {
+    io.println(line);
+  }
+  io.println("proof " ++ proof);
 }
