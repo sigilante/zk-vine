@@ -73,11 +73,19 @@ This holds only if the AIR enforces the following, which the first draft left ou
 3. **Fixed multiplicities.** Whether a produced or consumed record exists must be a fixed
    function of the row's selectors, never a free column; otherwise a prover could drop records
    (leaving a false final net) or duplicate them.
-4. **A row cap.** The order check is sound only for at most p − 2³⁰ = 939,524,097 rows in
-   all, or with a third range limb. Below that, the LogUp multiplicities cannot wrap either.
-5. **A public initial net**, checked by the verifier to be well formed. If it were only
+4. **A row cap.** The order check is sound only for at most p − 2³⁰ = 939,524,097 rows, and
+   the range bus only while it has fewer than p lookups in all: at four a row, at most
+   (p − 1)/4 = 503,316,480 rows. That second cap binds. (Found by the Chevalier, who forged
+   a cycle in a scaled-down field by looking one value up exactly p times; the first draft of
+   this note claimed the first cap was enough.) The record bus, at two consumptions a row,
+   cannot wrap below it. Across segments (§6) the cap is on the whole run.
+5. **Canonical values.** Every column, and every field of the initial and final nets, must
+   be an integer in [0, p). The bus reads values mod p; a final net whose wire is written as
+   name + p balances the bus while passing a normality test as a different wire (the
+   Chevalier's second attack, which worked on the model).
+6. **A public initial net**, checked by the verifier to be well formed. If it were only
    committed, its well-formedness would need its own proof.
-6. **For the IVM, also:** continuation tokens for grafts and label tests (§4).
+7. **For the IVM, also:** continuation tokens for grafts and label tests (§4).
 
 **What is proved.** "The initial net reduces to this net", with the final net's names
 depending on the order the prover chose, and links possibly left in it. To claim "this is the

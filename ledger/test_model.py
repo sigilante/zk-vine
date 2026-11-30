@@ -196,6 +196,22 @@ def test_forgeries():
                 rejected([N, Q, (ERA, 0, a, NONE, NONE)], set(), final9, rows9,
                          "not well formed")))
 
+    # 11. A final net with a wire written as name + p (the Chevalier's attack): the bus
+    #     reads it as the name, the normality test as another wire.
+    a2, b2, c2, d2, w2 = (0, 1), (0, 2), (0, 3), (0, 4), (0, 5)
+    pair = [(CON, 0, w2, a2, b2), (DUP, 0, w2, c2, d2)]
+    alias = [(CON, 0, w2, a2, b2), (DUP, 0, (0, 5 + M.P), c2, d2)]
+    iface = {a2, b2, c2, d2}
+    assert not M.check(pair, iface, pair, [], random.Random(1))[0]
+    out.append(("a non-normal final net disguised by a name written as name + p",
+                rejected(pair, iface, alias, [], "not canonical")))
+
+    # 12. A column that is not a canonical field element.
+    init, iface, rows, final = find_trace(lambda r: r["sI"])
+    bad = [dict(r) for r in rows]
+    bad[0]["lA0"] += M.P
+    out.append(("a column outside [0, p)", rejected(init, iface, final, bad, "bad column")))
+
     for what, why in out:
         print(f"forgery rejected: {what}: {why}")
     print("the cycle of 9 is accepted when the order check is off")

@@ -83,9 +83,28 @@ def rand_ext(rng):
 
 # ---------------------------------------------------------------- nets
 
+def canonical(records):
+    """Every record a 5-tuple (kind, born, pair, pair, pair) of ints in [0, p), kind in
+    0..3. The bus sees fields mod p, so a net checked in any other way (normality,
+    comparison) must be canonical, or a name written as i + p passes the bus as i while
+    looking like another wire everywhere else."""
+    def ok_int(v):
+        return type(v) is int and 0 <= v < P
+    for r in records:
+        if not (isinstance(r, tuple) and len(r) == 5 and ok_int(r[0]) and r[0] <= LINK
+                and ok_int(r[1])):
+            return False
+        for w in r[2:]:
+            if not (isinstance(w, tuple) and len(w) == 2 and ok_int(w[0]) and ok_int(w[1])):
+                return False
+    return True
+
+
 def check_well_formed(records, interface):
-    """The verifier's check on a public initial net: every name in exactly two slots,
-    except interface names, in one; no fresh names; born 0."""
+    """The verifier's check on a public initial net: canonical; every name in exactly two
+    slots, except interface names, in one; no fresh names; born 0."""
+    if not canonical(records):
+        return False
     count = {}
     for kind, born, *ws in records:
         if born != 0 or kind not in (ERA, CON, DUP):
@@ -382,10 +401,15 @@ def check(initial, interface, final, rows, rng=None, require_normal=True, order=
     rng = rng or random.Random()
     if not check_well_formed(initial, interface):
         return False, "initial net not well formed"
-    if len(rows) > P - 2**30:
+    # Row cap. The order check needs k - born - 1 < 2^30 never to wrap (rows < p - 2^30),
+    # and the range bus needs fewer than p lookups in all, at 4 a row: the second binds.
+    if len(rows) > (P - 1) // 4:
         return False, "too many rows"
+    if not canonical(final) or len(final) > 4 * len(rows) + len(initial):
+        return False, "final net not canonical"
     for k, r in enumerate(rows, 1):
-        if any(r.get(n, 0) % P != r.get(n, 0) for n in COLS) or set(r) - set(COLS):
+        if any(type(r.get(n, 0)) is not int or not 0 <= r.get(n, 0) < P for n in COLS) \
+                or set(r) - set(COLS):
             return False, f"row {k}: bad column"
         bad = [i for i, v in enumerate(constraints(r, k, order)) if v]
         if bad:
