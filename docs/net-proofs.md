@@ -380,3 +380,32 @@ but no faster.
 interactions is a long chain of segments. Each boundary adds records to the bus. The
 alternative is to fold one parallel round at a time (§7), which would make the net's depth the
 number of folding steps; it leaves the RISC Zero model.
+
+**Measured: serial and segmented proofs of one trace** (2026-12-01, `ref/segments.py`,
+`bench/segments_check.sh`). The simplest form is built: time segments with public
+boundaries, the RISC Zero shape of continuations. Segment j proves "I_j reduces to F_j" with
+the unchanged ledger AIR and prover; I_{j+1} is F_j with internal wires renamed and births
+reset to 0 (a boundary may hold links), and the chain verifier checks each boundary and
+normality only at the end. Reduction composes, so no order check crosses a boundary: the
+open problem above belongs to region segments, not to these. The segments replay the serial
+trace's steps on renamed wires. One trace: seed 0, 128 nodes, 320 rows (276 interactions),
+padded to 2⁹.
+
+| | whole | 2 segments | 4 segments | 8 segments |
+|---|---|---|---|---|
+| Python prover, wall | 7.7 s | 4.0 s | 2.1 s | 1.2 s |
+| Python prover, total CPU | 7.7 s | 7.8 s | 8.1 s | 8.7 s |
+| proof bytes | 2.2 MB | 4.0 MB | 7.3 MB | 13.3 MB |
+| boundary records | 0 | 130 | 374 | 838 |
+| Vine prover (IVM), wall | 204 s | | 43 s | |
+| Vine prover, interactions | 3.09B | | 4 × 0.82B | |
+| Vine prover, heap | 14.1 GB | | 4 × 3.6 GB | |
+
+Every Vine proof equals the Python reference's; the whole proof verifies and the segments
+chain. The Vine segments ran as four concurrent processes on a 16-core machine shared with
+other jobs, so the wall times are indicative; the better-than-fourfold speedup is likely the
+smaller heaps. Proving work is flat (7% more interactions for four segments); what grows is
+the output: K proofs and K − 1 boundaries, each the whole live net. Verifying takes about
+31 s a proof in Python whatever its size (it is query-bound), so K proofs cost K times as
+much to verify, or the same wall time on K processes. Folding them into one is the
+aggregation tree's job; the boundaries shrink to a digest with the multiset hash.
