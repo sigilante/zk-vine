@@ -1,5 +1,7 @@
 #!/bin/sh
 # Usage: bench/segments_check.sh SEED NODES K [HEAP]   (VINE=path/to/vine; default: vine on PATH)
+# HEAP is the IVM heap per run (default 24G; a 2^9 trace needs more than the IVM's default).
+# Needs /usr/bin/time. Runs the whole trace first, then the segments, back to back.
 # Proves one reduction with the STARK prover in Vine twice: once whole, and once as K time
 # segments (ref/segments.py) run as K concurrent processes. Checks that every proof equals
 # the Python reference's, that the whole proof verifies, and that the segment proofs chain

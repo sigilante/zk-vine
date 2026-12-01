@@ -79,7 +79,8 @@ This holds only if the AIR enforces the following, which the first draft left ou
    (p − 1)/4 = 503,316,480 rows. That second cap binds. (Found by the Chevalier, who forged
    a cycle in a scaled-down field by looking one value up exactly p times; the first draft of
    this note claimed the first cap was enough.) The record bus, at two consumptions a row,
-   cannot wrap below it. Across segments (§6) the cap is on the whole run.
+   cannot wrap below it. Across segments with a global k (§6) the cap is on the whole run;
+   time segments with public boundaries (§11) restart k, so the cap is per segment.
 5. **Canonical values.** Every column, and every field of the initial and final nets, must
    be an integer in [0, p). The bus reads values mod p; a final net whose wire is written as
    name + p balances the bus while passing a normality test as a different wire (the
@@ -324,15 +325,17 @@ their ordinary constraints. Our prover itself is costly on the IVM (§9).
 
 ## 11. Parallel proving and verifying
 
-Not built. This section is analysis, and nothing in it is reviewed.
+Analysis, except the last part ("Measured"): time segments with public boundaries are built,
+measured and reviewed (Wizard, Chevalier, Angel). Region segments, the shared challenge or
+digest, and aggregation are not built.
 
 A STARK prover has five stages: compute the witness, commit (low-degree extension and Merkle
 trees), evaluate the constraints, fold (FRI), and open the queries. Stages two to five are
 data-parallel in every STARK, and GPU provers already exploit this. Nets add no parallelism
-there; a prover written as a net merely gets it without scheduling. The Vine ledger prover at
-2⁵ rows does 125M interactions at a depth of 2.0M, an average parallelism of about 60 on an
-ideal machine (IVM counters; no multi-worker timings yet). The gains specific to nets lie in
-the first stage and in splitting the work.
+there; a prover written as a net merely gets it without scheduling. (We have no clean measure
+of that yet: the IVM's depth counter is dominated by writing the proof out as one string,
+which is sequential.) The gains specific to nets lie in the first stage and in splitting the
+work.
 
 **Witness generation.** The AIR checks that each row is a legal interaction on live records,
 and the order check asks only that a record's producer come before its consumer. Any
@@ -387,7 +390,10 @@ boundaries, the RISC Zero shape of continuations. Segment j proves "I_j reduces 
 the unchanged ledger AIR and prover; I_{j+1} is F_j with internal wires renamed and births
 reset to 0 (a boundary may hold links), and the chain verifier checks each boundary and
 normality only at the end. Reduction composes, so no order check crosses a boundary: the
-open problem above belongs to region segments, not to these. The segments replay the serial
+open problem above belongs to region segments, not to these. Acceptance shows the initial net
+reduces to a net equal to the final one up to the names of internal wires (the Wizard); the
+converse fails, since a final net named in another order is refused. The soundness error is
+about K times one proof's. The segments replay the serial
 trace's steps on renamed wires. One trace: seed 0, 128 nodes, 320 rows (276 interactions),
 padded to 2⁹.
 
@@ -397,15 +403,25 @@ padded to 2⁹.
 | Python prover, total CPU | 7.7 s | 7.8 s | 8.1 s | 8.7 s |
 | proof bytes | 2.2 MB | 4.0 MB | 7.3 MB | 13.3 MB |
 | boundary records | 0 | 130 | 374 | 838 |
-| Vine prover (IVM), wall | 204 s | | 43 s | |
+| Vine prover (IVM), wall | 260 s | | 59 s (35 s alone) | |
 | Vine prover, interactions | 3.09B | | 4 × 0.82B | |
 | Vine prover, heap | 14.1 GB | | 4 × 3.6 GB | |
 
 Every Vine proof equals the Python reference's; the whole proof verifies and the segments
-chain. The Vine segments ran as four concurrent processes on a 16-core machine shared with
-other jobs, so the wall times are indicative; the better-than-fourfold speedup is likely the
-smaller heaps. Proving work is flat (7% more interactions for four segments); what grows is
-the output: K proofs and K − 1 boundaries, each the whole live net. Verifying takes about
-31 s a proof in Python whatever its size (it is query-bound), so K proofs cost K times as
-much to verify, or the same wall time on K processes. Folding them into one is the
-aggregation tree's job; the boundaries shrink to a digest with the multiset hash.
+chain. Vine ran the whole trace and then the four segments as concurrent processes, back to
+back, on a 16-core machine shared with other jobs (load 4.5 to 5.5); an earlier run gave 204 s
+and 43 s. One segment run alone took 35 s. So the whole proof is superlinear in this prover:
+3.75 times a segment's interactions take 7.5 times as long, likely the 14 GB heap; four
+concurrent segments slow each other by 1.7 times. §9's 66 s for the same 3.09B interactions
+is not reproduced on this load and is not explained.
+
+Proving work is flat (6.5% more interactions for four segments), but partly by construction:
+every K here pads to 512 rows in all (K = 3 would pad 320 rows to 3 × 128). What grows is the
+output: K proofs, and K − 1 boundaries that are each the whole live net. Verifying took about
+31 s in Python for the whole proof and the same wall time for four segment proofs on four
+processes (it is query-bound); that K proofs cost K times the CPU is inferred, not measured.
+Folding them into one is the aggregation tree's job. Shrinking a boundary to a digest is not
+a drop-in change: this design is sound because the verifier renames and checks each boundary
+in the clear, and with only a digest that must happen in the circuit (fresh names would
+otherwise collide across segments), or k must run globally, which brings back the open order
+check.

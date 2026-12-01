@@ -7,8 +7,15 @@ so the K proofs need nothing from each other and run concurrently. They are chai
 their public boundaries: I_1 is the initial net, I_{j+1} = canon(F_j), and canon(F_K) =
 canon(final). canon renames every wire other than the interface's to (0, i) in a fixed order
 and sets every born to 0, so a boundary is an initial net in the ledger's own sense (links
-allowed). Reduction composes, so the chain proves initial ->* final, final up to the names of
-internal wires.
+allowed). Reduction composes, so if each segment proof is sound, the chain proves initial ->*
+a net equal to final up to the names of its internal wires (the soundness error is about K
+times one proof's, by a union bound).
+
+That holds in the accepting direction only. canon numbers internal wires in the sorted order
+of their old names, so it is not a canonical form of a net up to isomorphism: a final net
+named in another order is refused even though it is the same net. Honest finals pass because
+split's renaming preserves that order. canon also refuses an interface index within K of p
+(its internal names would reach p); the single-proof verifier accepts such a statement.
 
 The segments replay the serial trace's steps: the same records consumed, the same rules, in
 the same order, with wires renamed at each boundary. This is the RISC Zero shape of
@@ -155,7 +162,10 @@ def verify_chain(proofs, interface, initial, final, jobs=1):
         segs = [Segment.from_public(p["public"]) for p in proofs]
     except Exception as e:                  # noqa: BLE001
         return f"malformed public input: {e}"
-    if not segs or not M.check_well_formed(initial, interface) or not M.is_normal(final):
+    # The final net in one encoding (as Ledger.check_public requires): canonical ints, so no
+    # name aliases another mod p. Its born values are not compared (canon erases them).
+    if not segs or not M.check_well_formed(initial, interface) or not M.canonical(final) \
+            or not M.is_normal(final):
         return "statement not well formed"
     if segs[0].initial != canon(initial, interface)[0]:
         return "first segment does not start at the initial net"
@@ -225,13 +235,13 @@ def compare(seed, nodes, k, jobs=None):
 
 # ---------------------------------------------------------------- tests
 
-def _tests():
-    # Splitting is exact: every segment's rows check against the model, and the chain closes.
-    # (The model's own check takes the boundary's well-formedness, links allowed.)
-    M.check_well_formed = boundary_well_formed
+def _split_tests():
+    """Splitting is exact: every segment's rows check against the model, and the chain
+    closes. Returns the number of nets covered."""
+    nets = 0
     for seed in range(12):
         air, _ = L.honest_air(seed, nodes=16)
-        if air is None:
+        if air is None:                     # the reduction did not finish
             continue
         for k in (1, 2, 3, 5):
             if k > len(air.rows):
@@ -243,9 +253,12 @@ def _tests():
                 ok, why = M.check(s.initial, s.interface, s.final, s.rows, require_normal=False)
                 assert ok, (seed, k, why)
             assert canon(segs[-1].final, air.interface)[0] == canon(air.final, air.interface)[0]
-    print("split: every segment is a valid trace, and the chain closes")
+        nets += 1
+    return nets
 
-    # Proved and chained; a broken chain is refused.
+
+def _chain_tests():
+    """Proved and chained; a broken chain is refused."""
     air, _ = L.honest_air(3, nodes=8)
     segs = split(air, 2)
     proofs = [json.loads(json.dumps(R.prove(s))) for s in segs]
@@ -261,7 +274,32 @@ def _tests():
     assert verify_chain([proofs[0], alien], *args) is not True
     # An intermediate boundary that is not normal must not end the chain.
     assert verify_chain(proofs[:1], air.interface, air.initial, segs[0].final) is not True
-    print("refused: reordered, truncated, headless, spliced, stopped early")
+    # The final net in a second encoding: an internal name aliased by + p (the Wizard's and
+    # the Chevalier's finding). canon's order is kept, so only the canonicity check refuses it.
+    air, _ = L.honest_air(0, nodes=10)
+    proofs = [json.loads(json.dumps(R.prove(s))) for s in split(air, 3)]
+    assert verify_chain(proofs, air.interface, air.initial, air.final, 3) is True
+    names = sorted({w for _, _, *ws in air.final for w in ws
+                    if w != M.NONE and w not in air.interface})
+    top = names[-1]
+    alias = (top[0], top[1] + P)
+    aliased = [(k, b, *[alias if w == top else w for w in ws]) for k, b, *ws in air.final]
+    assert verify_chain(proofs, air.interface, air.initial, aliased) == "statement not well formed"
+    print("refused: reordered, truncated, headless, spliced, stopped early, aliased final")
+
+
+def _tests():
+    # The model's own check, used on each segment, takes the boundary's well-formedness
+    # (links allowed). Patched for the split tests only; the chain tests run unpatched.
+    strict = M.check_well_formed
+    M.check_well_formed = boundary_well_formed
+    try:
+        nets = _split_tests()
+    finally:
+        M.check_well_formed = strict
+    print(f"split: on {nets} random nets (of 12 seeds; the rest do not finish), every segment "
+          "is a valid trace, and the chain closes")
+    _chain_tests()
 
 
 if __name__ == "__main__":
