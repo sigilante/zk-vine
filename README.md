@@ -1,48 +1,12 @@
-# zkvine
+# zkVine
 
-A STARK prover for interaction-net reductions, and the proving kernels it is built from, written
-in [Vine](https://github.com/VineLang/vine) and measured on the IVM in interactions, depth and
-breadth.
+A system of zero-knowledge-proving kernels written in [Vine](https://github.com/VineLang/vine), measured on the IVM in interactions, depth and breadth.
 
-## What this is
+<img width="1280" height="720" alt="image" src="https://github.com/user-attachments/assets/36b92107-d2b6-4ac8-b5ab-a759dd603667" />
 
-A proof lets someone check a computation's answer without redoing it. zkvine proves
-**interaction-net reductions**. An interaction net is a graph that rewrites itself in small
-local steps; given a public initial net and a public final net, the proof shows that one
-rewrites to the other by legal steps. The reduction is written as a ledger with one row per
-rewrite. Each row consumes two node records and produces new ones, so the proof needs no
-memory argument (the part of a CPU-based proof that shows each read returns what was last
-written). The prover is itself a Vine program; Vine compiles to an interaction net, and the
-IVM runs it.
+**Status ~2026.12.4:  the code is experimental and non-hiding.  We have implemented a STARK prover (DEEP-ALI with FRI) that proves interaction-net reductions; its proofs match a Python reference's value for value, and the Python verifier accepts them. It is built from BabyBear, its degree-4 extension, the tree NTT, low-degree extension, Merkle trees, FRI and Poseidon2; the repository also holds a second field (M31), the list NTTs and SHA-256, which the prover does not use.**
 
-```mermaid
-flowchart LR
-    I["initial net<br/>(public)"] -->|"reduce<br/>(Python today)"| F["final net<br/>(public)"]
-    T["trace:<br/>one row per rewrite"] --> P["STARK prover<br/>(in Vine)"]
-    I -.-> P
-    F -.-> P
-    P --> Pr["proof"]
-    Pr --> V{"verifier<br/>(Python)"}
-    I -.-> V
-    F -.-> V
-    V -->|accept| A["initial reduces to final"]
-    V -->|reject| N["proof refused"]
-```
-
-The nets proved today are random interaction-combinator nets generated from a seed;
-compiling real programs to nets is not built.
-[`docs/explainer.md`](docs/explainer.md) explains the whole thing in plain terms, with
-diagrams; [`docs/net-proofs.md`](docs/net-proofs.md) has the argument and the measurements.
-
-State: an experiment. The STARK prover in Vine proves that an interaction net reduced to its
-normal form. Its proofs equal a Python reference's value for value, and the Python verifier
-accepts them. The prover is built from kernels (two fields, an extension field, NTTs,
-low-degree extension, Merkle trees, FRI, SHA-256 and Poseidon2), each checked against its
-reference.
-
-The proofs are not yet zero-knowledge (nothing hides the trace rows a proof opens), and the
-parameters are a demonstration's. The code is not constant-time and has not been reviewed.
-Do not use it to protect anything.
+Start with the [explainer](./docs/explainer.md).
 
 ## Contents
 
@@ -77,7 +41,7 @@ Do not use it to protect anything.
 | `bench/costs.sh`, `docs/costs.md` | The cost table of every kernel in the net, in one command, and a write-up of it |
 | `NOTES.md` | Results, open questions, status log |
 
-## Run
+## Using it
 
 Needs a `vine` binary built from VineLang/vine (tested at commit `cf0c325`) and Python 3.
 The scripts that use an extrinsic also need `runner/` built, which needs a checkout or
@@ -98,19 +62,20 @@ vine test tests/ext4_test.vi --lib zkvine    # the extension field
 VINE=/path/to/vine bench/ext4_check.sh       # the same against the Python reference, and its cost
 vine test tests/poseidon2_test.vi --lib zkvine  # Poseidon2: the published vectors
 VINE=/path/to/vine bench/poseidon2_check.sh  # Poseidon2 in Vine and as an extrinsic, against Python
-VINE=/path/to/vine bench/stark_check.sh 6 9  # the STARK on Fibonacci, against ref/stark_ref.py
-VINE=/path/to/vine bench/ledger_check.sh     # the ledger STARK on a small net: Vine's proof equals Python's and verifies
+VINE=/path/to/vine bench/stark_check.sh 6 9  # the STARK on Fibonacci, against ref/stark_ref.py (2^9: ~40 s, ~2 GB)
+VINE=/path/to/vine bench/ledger_check.sh     # the ledger STARK on a small net (default 3:3, light): Vine's proof equals Python's and verifies
+                                             # (cases of 2^9 rows need --heap 24G, which the script does not pass)
+VINE=/path/to/vine bench/costs.sh            # every kernel's cost in the net, each checked against its reference (a few minutes, ~1.2 GB)
 python3 ref/segments.py 0 128 4              # Python prover: one reduction proved whole and in 4 segments
-VINE=/path/to/vine bench/segments_check.sh 0 128 4  # heavy: the same in Vine (minutes, up to ~14 GB heap, 4 processes)
+VINE=/path/to/vine bench/segments_check.sh 0 128 4  # heavy: the same in Vine (minutes; the whole trace peaks near 14 GB; needs /usr/bin/time)
 ```
 
-## Result so far
+## Results thus far
 
 At n = 2¹⁶ the list NTT runs at depth 4,196,177 and breadth 22; the tree NTT at depth 1,317
 and breadth 45,230, with 38% fewer interactions (re-measured 2026-11-23, after the root of
-unity changed). The table and its conditions are in `NOTES.md`.
+unity changed). The table with its conditions are given in [`NOTES.md`](NOTES.md).
 
 ## Licence
 
-MIT (see `LICENSE`), © 2026 N. E. Davis / Sigilante. The Poseidon2 round constants are
-read from RISC Zero's published `risc0-zkp` crate (Apache-2.0) by `tools/gen_poseidon2.py`.
+MIT (see `LICENSE`), © 2026 N. E. Davis / Sigilante for [ZeroAttest](https://zeroattest.com). The Poseidon2 round constants are read from RISC Zero's published `risc0-zkp` crate (Apache-2.0) by `tools/gen_poseidon2.py`.

@@ -297,7 +297,7 @@ encoding of every value, so a proof has one form.
 Measured (`bench/ledger_check.sh`): at 2³, 2⁴ and 2⁵ rows, including a 31-row reduction of
 23 interactions, the Vine prover's proof equals the Python reference's value for value and the
 Python verifier accepts it. At 2⁹ rows (the same 31-row reduction, padded, so that FRI folds
-once) it takes 3.09 billion interactions, 66 s and a 13.6 GB heap (`--heap 24G`).
+once) it takes 3.09 billion interactions, 66 s and a 13.6 GB heap (`--heap 24G`). (The 66 s was not reproduced: §11 measured 204 s and 260 s for the same proof.)
 
 ## 10. Where nets fit
 

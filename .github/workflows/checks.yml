@@ -1,0 +1,108 @@
+name: checks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# The Vine tests, each kernel against its Python reference (bench/costs.sh and the check scripts), the STARK and the
+# ledger STARK at their small default sizes, and the extrinsic runner's (runner/) checks. Not run here: the benchmarks
+# (such as atoms.sh), ledger/test_model.py (needs inets), ref/segments.py, and the heavy segments_check.sh.
+# Vine and the runner's IVM are built from VineLang/vine at the commit the README names.
+env:
+  VINE_COMMIT: cf0c325834d5bf4c8d43aa36f7fb76faf2496988
+  VINE: /home/runner/vine-dist/vine
+  VINE_ROOT_PATH: /home/runner/vine-dist/root
+
+jobs:
+  vine:
+    name: Build vine
+    runs-on: ubuntu-latest
+    steps:
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/vine-dist
+          key: vine-dist-${{ runner.os }}-${{ runner.arch }}-${{ env.VINE_COMMIT }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build vine at the pinned commit (its rust-toolchain.toml pins the nightly)
+        run: |
+          git clone https://github.com/VineLang/vine /home/runner/vine-src
+          git -C /home/runner/vine-src checkout "$VINE_COMMIT"
+          cd /home/runner/vine-src
+          cargo build --release --locked -p vine-cli
+          mkdir -p /home/runner/vine-dist
+          cp target/release/vine target/release/ivm /home/runner/vine-dist/
+          cp -r root /home/runner/vine-dist/root
+
+  kernels:
+    name: Kernels in the net
+    needs: vine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/vine-dist
+          key: vine-dist-${{ runner.os }}-${{ runner.arch }}-${{ env.VINE_COMMIT }}
+          fail-on-cache-miss: true
+      - name: vine test (SHA-256, the extension field, Poseidon2 vectors)
+        run: for t in tests/*.vi; do "$VINE" test "$t" --lib zkvine; done
+      - name: The field against ref/field_ref.py
+        run: |
+          got=$("$VINE" run bench/field_check.vi --lib zkvine --no-stats)
+          want=$(python3 ref/field_ref.py)
+          [ -n "$want" ] && [ "$got" = "$want" ]
+      - name: costs.sh (every kernel against its reference)
+        run: bench/costs.sh
+      - name: NTTs, LDE, division
+        run: bench/run.sh 8 12 && bench/lde_check.sh 8 12 && bench/divide_check.sh 8 12
+      - name: SHA-256 and the extension field against Python
+        run: bench/sha256_check.sh && bench/ext4_check.sh
+      - name: The STARK (Fibonacci, 2^6) and the ledger STARK (a small net), against the Python prover and verifier
+        run: bench/stark_check.sh 6 && bench/ledger_check.sh
+
+  runner:
+    name: Extrinsic runner
+    needs: vine
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/vine-dist
+          key: vine-dist-${{ runner.os }}-${{ runner.arch }}-${{ env.VINE_COMMIT }}
+          fail-on-cache-miss: true
+      - name: Vine sources for the runner's IVM
+        run: |
+          git clone https://github.com/VineLang/vine runner/vine
+          git -C runner/vine checkout "$VINE_COMMIT"
+      - uses: actions/cache@v4
+        with:
+          path: runner/target
+          key: runner-${{ runner.os }}-${{ runner.arch }}-${{ env.VINE_COMMIT }}-${{ hashFiles('runner/Cargo.lock', 'runner/Cargo.toml', 'runner/src/**') }}
+          restore-keys: runner-${{ runner.os }}-${{ runner.arch }}-${{ env.VINE_COMMIT }}-
+      - name: Build and test the runner
+        working-directory: runner
+        run: cargo build -r --locked && cargo test -r --locked
+      - name: Extrinsics against Python (Merkle, FRI, SHA-256, Poseidon2, input)
+        run: |
+          bench/merkle_check.sh
+          bench/fri_check.sh 9 11
+          bench/sha256_ext_check.sh
+          bench/poseidon2_check.sh
+          bench/input_check.sh
