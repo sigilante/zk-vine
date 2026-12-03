@@ -13,8 +13,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Every check in the README (not the benchmarks, such as atoms.sh): the Vine tests, each kernel against its Python reference
-# (bench/costs.sh and the check scripts), and the extrinsic runner's (runner/) checks.
+# The Vine tests, each kernel against its Python reference (bench/costs.sh and the check scripts), the STARK and the
+# ledger STARK at their small default sizes, and the extrinsic runner's (runner/) checks. Not run here: the benchmarks
+# (such as atoms.sh), ledger/test_model.py (needs inets), ref/segments.py, and the heavy segments_check.sh.
 # Vine and the runner's IVM are built from VineLang/vine at the commit the README names.
 env:
   VINE_COMMIT: cf0c325834d5bf4c8d43aa36f7fb76faf2496988
@@ -69,6 +70,8 @@ jobs:
         run: bench/run.sh 8 12 && bench/lde_check.sh 8 12 && bench/divide_check.sh 8 12
       - name: SHA-256 and the extension field against Python
         run: bench/sha256_check.sh && bench/ext4_check.sh
+      - name: The STARK (Fibonacci, 2^6) and the ledger STARK (a small net), against the Python prover and verifier
+        run: bench/stark_check.sh 6 && bench/ledger_check.sh
 
   runner:
     name: Extrinsic runner

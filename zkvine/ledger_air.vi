@@ -1,0 +1,485 @@
+
+use #zkvine::{babybear as bb, ext4::Ext4, stark, tree_ntt::Tree};
+
+/// The ledger AIR of `docs/net-proofs.md` for the interaction combinators, as
+/// `ref/ledger_stark.py` puts it on the STARK: the model's row constraints and record slots
+/// (`ledger/model.py`), the row index as a column, the order check as a lookup of
+/// k - born - 1 into the table k - 1, and the LogUp sums in an auxiliary trace. Every list
+/// here is in the reference's order, so that the proofs agree value for value.
+///
+/// Main columns (40, base field): sI sR sM; aE aC aD aL bE bC bD bL; bornA bornB; A0k A0i
+/// A1k A1i A2k A2i B0k B0i B1k B1i B2k B2i; rCC rDD rCD rDC rEX rXE rEE; oA oB; X0k X0i
+/// X1k X1i; k; m. Auxiliary columns (11 extension columns, 44 base): h0 .. h5 (the four
+/// produced and two consumed record slots), hA hB (the lookups), hT (the table), Z, R.
+
+pub const width: N32 = 40;
+pub const aux_width: N32 = 44;
+pub const challenges: N32 = 3;
+pub const count: N32 = 64;
+pub const chunks: N32 = 2;
+
+const con: N32 = 1;
+const dup: N32 = 2;
+const link: N32 = 3;
+
+fn m(x: N32) -> N32 {
+  bb::to_mont(x)
+}
+
+fn add(a: N32, b: N32) -> N32 {
+  bb::add(a, b)
+}
+
+fn sub(a: N32, b: N32) -> N32 {
+  bb::sub(a, b)
+}
+
+fn mul(a: N32, b: N32) -> N32 {
+  bb::mul(a, b)
+}
+
+fn e(a: N32) -> Ext4 {
+  Ext4::from_base(a)
+}
+
+/// A wire name: two field elements.
+pub type Wire = (N32, N32);
+
+/// A record as the bus sees it: kind, born, three wires.
+pub type Record = (N32, N32, Wire, Wire, Wire);
+
+/// The main columns of a row, by name.
+pub struct* Row(pub {
+  sI: N32, sR: N32, sM: N32,
+  aE: N32, aC: N32, aD: N32, aL: N32, bE: N32, bC: N32, bD: N32, bL: N32,
+  bornA: N32, bornB: N32,
+  A0: Wire, A1: Wire, A2: Wire, B0: Wire, B1: Wire, B2: Wire,
+  rCC: N32, rDD: N32, rCD: N32, rDC: N32, rEX: N32, rXE: N32, rEE: N32,
+  oA: N32, oB: N32,
+  X0: Wire, X1: Wire,
+  k: N32, m: N32,
+});
+
+fn take(&values: &List[N32]) -> N32 {
+  values.pop_front().or_use(0)
+}
+
+fn wire(&values: &List[N32]) -> Wire {
+  let a = take(&values);
+  let b = take(&values);
+  (a, b)
+}
+
+/// The first 40 values as a row; they are taken off the list.
+pub fn row(&values: &List[N32]) -> Row {
+  let sI = take(&values);
+  let sR = take(&values);
+  let sM = take(&values);
+  let aE = take(&values);
+  let aC = take(&values);
+  let aD = take(&values);
+  let aL = take(&values);
+  let bE = take(&values);
+  let bC = take(&values);
+  let bD = take(&values);
+  let bL = take(&values);
+  let bornA = take(&values);
+  let bornB = take(&values);
+  let A0 = wire(&values);
+  let A1 = wire(&values);
+  let A2 = wire(&values);
+  let B0 = wire(&values);
+  let B1 = wire(&values);
+  let B2 = wire(&values);
+  let rCC = take(&values);
+  let rDD = take(&values);
+  let rCD = take(&values);
+  let rDC = take(&values);
+  let rEX = take(&values);
+  let rXE = take(&values);
+  let rEE = take(&values);
+  let oA = take(&values);
+  let oB = take(&values);
+  let X0 = wire(&values);
+  let X1 = wire(&values);
+  let k = take(&values);
+  let m = take(&values);
+  Row({
+    sI, sR, sM, aE, aC, aD, aL, bE, bC, bD, bL, bornA, bornB, A0, A1, A2, B0, B1, B2,
+    rCC, rDD, rCD, rDC, rEX, rXE, rEE, oA, oB, X0, X1, k, m,
+  })
+}
+
+/// The 11 auxiliary extension values, from their 44 coordinates.
+pub fn aux_row(&values: &List[N32]) -> List[Ext4] {
+  let out = [];
+  for _ in 0..11 {
+    let a = take(&values);
+    let b = take(&values);
+    let c = take(&values);
+    let d = take(&values);
+    out.push_back(Ext4((a, b, c, d)));
+  }
+  out
+}
+
+fn boolean(b: N32) -> N32 {
+  mul(b, sub(bb::one, b))
+}
+
+/// The model's row constraints (`constraints(r, k, order=False)`), in its order.
+pub fn row_constraints(r: Row) -> List[N32] {
+  let Row({
+    sI, sR, sM, aE, aC, aD, aL, bE, bC, bD, bL, bornA: _, bornB: _, A0, A1, A2: _, B0, B1, B2: _,
+    rCC, rDD, rCD, rDC, rEX, rXE, rEE, oA, oB, X0, X1, k: _, m: _,
+  }) = r;
+  let one = bb::one;
+  let act = add(add(sI, sR), sM);
+  let c = [];
+  for b in [sI, sR, sM, aE, aC, aD, aL, bE, bC, bD, bL, rCC, rDD, rCD, rDC, rEX, rXE, rEE, oA, oB] {
+    c.push_back(boolean(b));
+  }
+  c.push_back(mul(act, sub(one, act)));
+  c.push_back(sub(add(add(add(aE, aC), aD), aL), act));
+  c.push_back(sub(add(add(add(bE, bC), bD), bL), act));
+  c.push_back(sub(rCC, mul(mul(sI, aC), bC)));
+  c.push_back(sub(rDD, mul(mul(sI, aD), bD)));
+  c.push_back(sub(rCD, mul(mul(sI, aC), bD)));
+  c.push_back(sub(rDC, mul(mul(sI, aD), bC)));
+  c.push_back(sub(rEX, mul(mul(sI, aE), add(bC, bD))));
+  c.push_back(sub(rXE, mul(mul(sI, add(aC, aD)), bE)));
+  c.push_back(sub(rEE, mul(mul(sI, aE), bE)));
+  c.push_back(mul(sI, add(aL, bL)));
+  let (a0k, a0i) = A0;
+  let (b0k, b0i) = B0;
+  c.push_back(mul(sI, sub(a0k, b0k)));
+  c.push_back(mul(sI, sub(a0i, b0i)));
+  c.push_back(mul(sR, aL));
+  c.push_back(mul(sR, sub(one, bL)));
+  c.push_back(mul(sM, sub(one, aL)));
+  c.push_back(mul(sM, sub(one, bL)));
+  let (a1k, a1i) = A1;
+  let (b1k, b1i) = B1;
+  let (x0k, x0i) = X0;
+  let (x1k, x1i) = X1;
+  let pick = fn* (o: N32, p: N32, q: N32) { add(mul(sub(one, o), p), mul(o, q)) };
+  for (a0, a1, b0, b1, x0, x1) in [(a0k, a1k, b0k, b1k, x0k, x1k), (a0i, a1i, b0i, b1i, x0i, x1i)] {
+    c.push_back(mul(sR, sub(a0, pick(oA, b0, b1))));
+    c.push_back(mul(sR, sub(x0, pick(oA, b1, b0))));
+    c.push_back(mul(sM, sub(pick(oA, a0, a1), pick(oB, b0, b1))));
+    c.push_back(mul(sM, sub(x0, pick(oA, a1, a0))));
+    c.push_back(mul(sM, sub(x1, pick(oB, b1, b0))));
+  }
+  c
+}
+
+/// sum of selector times wire, coordinate by coordinate.
+fn mix(terms: List[(N32, Wire)]) -> Wire {
+  let k = 0;
+  let i = 0;
+  for (s, (wk, wi)) in terms {
+    k = add(k, mul(s, wk));
+    i = add(i, mul(s, wi));
+  }
+  (k, i)
+}
+
+fn gated(g: N32, (wk, wi): Wire) -> Wire {
+  (mul(g, wk), mul(g, wi))
+}
+
+/// The four produced record slots (`produced_slots`) and the two consumed ones
+/// (`consumed_slots`), each with its gate.
+pub fn slots(r: Row) -> List[(N32, Record)] {
+  let Row({
+    sI, sR, sM, aE: _, aC, aD, aL, bE: _, bC, bD, bL, bornA, bornB, A0, A1, A2, B0, B1, B2,
+    rCC, rDD, rCD, rDC, rEX, rXE, rEE: _, oA: _, oB: _, X0, X1, k, m: _,
+  }) = r;
+  let f0 = (k, 0);
+  let f1 = (k, bb::one);
+  let f2 = (k, m(2));
+  let f3 = (k, m(3));
+  let kindA = add(mul(aC, m(con)), mul(aD, m(dup)));
+  let ann = add(rCC, rDD);
+  let com = add(rCD, rDC);
+  let g0 = add(add(add(add(add(ann, com), rEX), rXE), sR), sM);
+  let kind0 = add(add(add(add(mul(ann, m(link)), mul(rCD, m(dup))), mul(rDC, m(con))), mul(sR, kindA)), mul(sM, m(link)));
+  let w00 = mix([(ann, A1), (com, A1), (rEX, B1), (rXE, A1), (sR, X0), (sM, X0)]);
+  let w01 = mix([(ann, B1), (com, f0), (sR, A1), (sM, X1)]);
+  let w02 = mix([(com, f1), (sR, A2)]);
+  let g1 = add(add(add(ann, com), rEX), rXE);
+  let kind1 = add(add(mul(ann, m(link)), mul(rCD, m(dup))), mul(rDC, m(con)));
+  let w10 = mix([(ann, A2), (com, A2), (rEX, B2), (rXE, A2)]);
+  let w11 = mix([(ann, B2), (com, f2)]);
+  let w12 = mix([(com, f3)]);
+  let g2 = com;
+  let kind2 = add(mul(rCD, m(con)), mul(rDC, m(dup)));
+  let act = add(add(sI, sR), sM);
+  let kind_of = fn* (c: N32, d: N32, l: N32) { add(add(mul(c, m(con)), mul(d, m(dup))), mul(l, m(link))) };
+  [
+    (g0, (kind0, mul(k, g0), w00, w01, w02)),
+    (g1, (kind1, mul(k, g1), w10, w11, w12)),
+    (g2, (kind2, mul(k, g2), gated(g2, B1), gated(g2, f0), gated(g2, f2))),
+    (g2, (kind2, mul(k, g2), gated(g2, B2), gated(g2, f1), gated(g2, f3))),
+    (act, (kind_of(aC, aD, aL), bornA, A0, A1, A2)),
+    (act, (kind_of(bC, bD, bL), bornB, B0, B1, B2)),
+  ]
+}
+
+/// The record's fingerprint: sum of beta^i times field i.
+pub fn fingerprint((kind, born, (w0k, w0i), (w1k, w1i), (w2k, w2i)): Record, powers: List[Ext4]) -> Ext4 {
+  let total = Ext4::zero;
+  for f in [kind, born, w0k, w0i, w1k, w1i, w2k, w2i] {
+    total = total.add(powers.pop_front().or_use(Ext4::zero).scale(f));
+  }
+  total
+}
+
+pub fn powers(beta: Ext4) -> List[Ext4] {
+  let out = [];
+  let p = Ext4::one;
+  for _ in 0..8 {
+    out.push_back(p);
+    p = p.mul(beta);
+  }
+  out
+}
+
+/// The sum the record bus must end at: over the final net of 1 / (alpha - fp), less the
+/// same over the initial net.
+pub fn bus_value(initial: List[Record], final: List[Record], chals: List[Ext4]) -> Ext4 {
+  let alpha = chals.get(0).or_use(Ext4::zero);
+  let bp = powers(chals.get(1).or_use(Ext4::zero));
+  let v = Ext4::zero;
+  for rec in final {
+    v = v.add(alpha.sub(fingerprint(rec, bp)).inv());
+  }
+  for rec in initial {
+    v = v.sub(alpha.sub(fingerprint(rec, bp)).inv());
+  }
+  v
+}
+
+/// The constraints at a point, from the main and auxiliary values there and at w x.
+/// `v` is `bus_value` for these challenges.
+pub fn constraints(cur: List[N32], next: List[N32], chals: List[Ext4], v: Ext4) -> stark::Constraints {
+  let alpha = chals.get(0).or_use(Ext4::zero);
+  let bp = powers(chals.get(1).or_use(Ext4::zero));
+  let alpha_r = chals.get(2).or_use(Ext4::zero);
+  let r = row(&cur);
+  let h = aux_row(&cur);
+  let r2 = row(&next);
+  let h2 = aux_row(&next);
+  let Row({
+    sI, sR, sM, aE: _, aC: _, aD: _, aL: _, bE: _, bC: _, bD: _, bL: _, bornA, bornB, A0: _, A1: _, A2: _,
+    B0: _, B1: _, B2: _, rCC: _, rDD: _, rCD: _, rDC: _, rEX: _, rXE: _, rEE: _, oA: _, oB: _, X0: _, X1: _, k, m,
+  }) = r;
+  let Row({
+    sI: _, sR: _, sM: _, aE: _, aC: _, aD: _, aL: _, bE: _, bC: _, bD: _, bL: _, bornA: _, bornB: _, A0: _, A1: _,
+    A2: _, B0: _, B1: _, B2: _, rCC: _, rDD: _, rCD: _, rDC: _, rEX: _, rXE: _, rEE: _, oA: _, oB: _, X0: _, X1: _,
+    k: k2, m: _,
+  }) = r2;
+  let one = bb::one;
+  let act = add(add(sI, sR), sM);
+  let out = [];
+  for c in row_constraints(r) {
+    out.push_back(e(c));
+  }
+  let hs = h;
+  for (g, rec) in slots(r) {
+    let hj = hs.pop_front().or_use(Ext4::zero);
+    out.push_back(hj.mul(alpha.sub(fingerprint(rec, bp))).sub(e(g)));
+  }
+  let ha = hs.pop_front().or_use(Ext4::zero);
+  let hb = hs.pop_front().or_use(Ext4::zero);
+  let ht = hs.pop_front().or_use(Ext4::zero);
+  let z = hs.pop_front().or_use(Ext4::zero);
+  let rr = hs.pop_front().or_use(Ext4::zero);
+  out.push_back(ha.mul(alpha_r.sub(e(sub(sub(k, bornA), one)))).sub(e(act)));
+  out.push_back(hb.mul(alpha_r.sub(e(sub(sub(k, bornB), one)))).sub(e(act)));
+  out.push_back(ht.mul(alpha_r.sub(e(sub(k, one)))).sub(e(m)));
+  let (s, rs) = sums(h);
+  let (s2, rs2) = sums(h2);
+  let z2 = h2.get(9).or_use(Ext4::zero);
+  let rr2 = h2.get(10).or_use(Ext4::zero);
+  (
+    out,
+    [e(sub(sub(k2, k), one)), z2.sub(z).sub(s2), rr2.sub(rr).sub(rs2)],
+    [e(sub(k, one)), z.sub(s), rr.sub(rs)],
+    [z.sub(v), rr],
+  )
+}
+
+/// A row's contribution to each bus: h0 + h1 + h2 + h3 - h4 - h5, and hA + hB - hT.
+fn sums(h: List[Ext4]) -> (Ext4, Ext4) {
+  let x = [];
+  for _ in 0..9 {
+    x.push_back(h.pop_front().or_use(Ext4::zero));
+  }
+  let s = Ext4::zero;
+  let i = 0;
+  for v in x {
+    if i < 4 {
+      s = s.add(v);
+    } else {
+      if i < 6 {
+        s = s.sub(v);
+      }
+    }
+    i += 1;
+  }
+  let ha = x.get(6).or_use(Ext4::zero);
+  let hb = x.get(7).or_use(Ext4::zero);
+  let ht = x.get(8).or_use(Ext4::zero);
+  (s, ha.add(hb).sub(ht))
+}
+
+// ---------------------------------------------------------------- the traces
+
+/// The tree (indexed least-significant bit first) of a list in index order, of length
+/// 2^levels: the even indices to the left.
+pub fn from_natural(values: List[N32], levels: N32) -> Tree {
+  if levels == 0 {
+    Tree::Leaf(values.pop_front().or_use(0))
+  } else {
+    let evens = [];
+    let odds = [];
+    while values.len() != 0 {
+      evens.push_back(values.pop_front().or_use(0));
+      odds.push_back(values.pop_front().or_use(0));
+    }
+    Tree::Node(from_natural(evens, levels - 1), from_natural(odds, levels - 1))
+  }
+}
+
+/// The main columns, from the rows in index order (Montgomery form).
+pub fn columns(rows: List[List[N32]], levels: N32) -> List[Tree] {
+  let cols = [];
+  for _ in 0..width {
+    cols.push_back([]);
+  }
+  for r in rows {
+    let out = [];
+    for c in cols {
+      c.push_back(r.pop_front().or_use(0));
+      out.push_back(c);
+    }
+    cols = out;
+  }
+  let trees = [];
+  for c in cols {
+    trees.push_back(from_natural(c, levels));
+  }
+  trees
+}
+
+/// The auxiliary columns from the main ones and the challenges: for each row the
+/// inverse columns (gate / (alpha - fp), zero where the gate is), then the running sums.
+pub fn aux(main: List[Tree], chals: List[Ext4], levels: N32) -> List[Tree] {
+  let alpha = chals.get(0).or_use(Ext4::zero);
+  let bp = powers(chals.get(1).or_use(Ext4::zero));
+  let alpha_r = chals.get(2).or_use(Ext4::zero);
+  let cols = [];
+  for c in main {
+    cols.push_back(c.natural());
+  }
+  let out = [];
+  for _ in 0..aux_width {
+    out.push_back([]);
+  }
+  let z = Ext4::zero;
+  let rs = Ext4::zero;
+  let one = bb::one;
+  for _ in 0..(1 << levels) {
+    let values = [];
+    let rest = [];
+    for c in cols {
+      values.push_back(c.pop_front().or_use(0));
+      rest.push_back(c);
+    }
+    cols = rest;
+    let r = row(&values);
+    let Row({
+    sI, sR, sM, aE: _, aC: _, aD: _, aL: _, bE: _, bC: _, bD: _, bL: _, bornA, bornB, A0: _, A1: _, A2: _,
+    B0: _, B1: _, B2: _, rCC: _, rDD: _, rCD: _, rDC: _, rEX: _, rXE: _, rEE: _, oA: _, oB: _, X0: _, X1: _, k, m,
+  }) = r;
+    let act = add(add(sI, sR), sM);
+    let hs = [];
+    for (g, rec) in slots(r) {
+      hs.push_back(inverse(g, alpha.sub(fingerprint(rec, bp))));
+    }
+    hs.push_back(inverse(act, alpha_r.sub(e(sub(sub(k, bornA), one)))));
+    hs.push_back(inverse(act, alpha_r.sub(e(sub(sub(k, bornB), one)))));
+    hs.push_back(inverse(m, alpha_r.sub(e(sub(k, one)))));
+    let (s, r2) = sums(hs);
+    z = z.add(s);
+    rs = rs.add(r2);
+    let coords = [];
+    for Ext4((a, b, c, d)) in hs ++ [z, rs] {
+      coords = coords ++ [a, b, c, d];
+    }
+    let next = [];
+    for c in out {
+      c.push_back(coords.pop_front().or_use(0));
+      next.push_back(c);
+    }
+    out = next;
+  }
+  let trees = [];
+  for c in out {
+    trees.push_back(from_natural(c, levels));
+  }
+  trees
+}
+
+/// g / t, or zero where g is zero.
+fn inverse(g: N32, t: Ext4) -> Ext4 {
+  if g == 0 { Ext4::zero } else { t.inv().scale(g) }
+}
+
+/// The proof that the initial net reduces to the final one by these rows, padded to
+/// 2^levels. Rows, records and the public input are in plain form; `public` is the
+/// statement as `ref/ledger_stark.py` encodes it.
+pub fn prove(
+  levels: N32,
+  public: List[N32],
+  initial: List[Record],
+  final: List[Record],
+  rows: List[List[N32]],
+  &lines: &List[String],
+) -> String {
+  let mp = [];
+  for x in public {
+    mp.push_back(m(x));
+  }
+  let mrows = [];
+  for r in rows {
+    let out = [];
+    for x in r {
+      out.push_back(m(x));
+    }
+    mrows.push_back(out);
+  }
+  let mrec = fn* ((kind, born, (a, b), (c, d), (f, g)): Record) { (m(kind), m(born), (m(a), m(b)), (m(c), m(d)), (m(f), m(g))) };
+  let mi = [];
+  for r in initial {
+    mi.push_back(mrec(r));
+  }
+  let mf = [];
+  for r in final {
+    mf.push_back(mrec(r));
+  }
+  stark::prove[_, _](
+    levels,
+    mp,
+    columns(mrows, levels),
+    challenges,
+    fn* (main: List[Tree], chals: List[Ext4]) { (aux(main, chals, levels), [bus_value(mi, mf, chals)]) },
+    fn* (cur: List[N32], next: List[N32], chals: List[Ext4]) {
+      constraints(cur, next, chals, chals.get(3).or_use(Ext4::zero))
+    },
+    count,
+    chunks,
+    &lines,
+  )
+}

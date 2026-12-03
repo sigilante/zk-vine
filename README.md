@@ -4,7 +4,7 @@ A system of zero-knowledge-proving kernels written in [Vine](https://github.com/
 
 <img width="1280" height="720" alt="image" src="https://github.com/user-attachments/assets/36b92107-d2b6-4ac8-b5ab-a759dd603667" />
 
-**Status ~2026.12.4:  the code is experimental and non-hiding.  We have implemented two fields, an extension field, three NTTs (one in natural-order layout), low-degree extension, a Merkle tree, and the commit phase of FRI, SHA-256 and Poseidon2.**
+**Status ~2026.12.4:  the code is experimental and non-hiding.  We have implemented a STARK prover (DEEP-ALI with FRI) that proves interaction-net reductions; its proofs match a Python reference's value for value, and the Python verifier accepts them. It is built from BabyBear, its degree-4 extension, the tree NTT, low-degree extension, Merkle trees, FRI and Poseidon2; the repository also holds a second field (M31), the list NTTs and SHA-256, which the prover does not use.**
 
 Start with the [explainer](./docs/explainer.md).
 
@@ -23,6 +23,11 @@ Start with the [explainer](./docs/explainer.md).
 | `zkvine/divide.vi` | Division of a polynomial by x - z as a scan over a tree, and evaluation at a point |
 | `zkvine/fri.vi` | The prover's side of a FRI round with RISC Zero's parameters: evaluate, lay out the rows, fold by 16 |
 | `zkvine/merkle.vi` | Merkle tree over the rows of column trees: commit, open, and the root a path leads to; the digest type and both hashes are passed in |
+| `zkvine/stark.vi` | A STARK prover (DEEP-ALI with FRI): main and auxiliary traces, constraints from a closure |
+| `zkvine/ledger_air.vi` | The ledger AIR: the constraints that make a trace a reduction of interaction combinators |
+| `ledger/` | An executable model of the ledger AIR, with forged traces it must reject (`python3 ledger/test_model.py`: about a minute, needs `inets`) |
+| `ref/stark_ref.py`, `ref/ledger_stark.py` | The STARK prover and verifier in Python, and the ledger AIR on it |
+| `ref/segments.py` | A reduction proved in time segments with public boundaries, and the chain verifier |
 | `zkvine/input.vi` | Random access to the runner's input file, through extrinsics |
 | `zkvine/poseidon2_rounds.vi` | The Poseidon2 rounds as straight-line code (generated) |
 | `zkvine/poseidon2.vi`, `poseidon2_ext.vi` | Poseidon2 over BabyBear (width 24), and the same with the permutation as an extrinsic |
@@ -31,6 +36,8 @@ Start with the [explainer](./docs/explainer.md).
 | `tests/` | Tests run by `vine test` |
 | `bench/` | Benchmark programs and `run.sh` |
 | `ref/` | Python references that print the same lines |
+| `docs/explainer.md` | What the project proves, in plain terms, with diagrams |
+| `docs/net-proofs.md` | Proving net reductions: the ledger, its soundness argument, the STARK as built, parallel proving |
 | `bench/costs.sh`, `docs/costs.md` | The cost table of every kernel in the net, in one command, and a write-up of it |
 | `NOTES.md` | Results, open questions, status log |
 
@@ -55,6 +62,12 @@ vine test tests/ext4_test.vi --lib zkvine    # the extension field
 VINE=/path/to/vine bench/ext4_check.sh       # the same against the Python reference, and its cost
 vine test tests/poseidon2_test.vi --lib zkvine  # Poseidon2: the published vectors
 VINE=/path/to/vine bench/poseidon2_check.sh  # Poseidon2 in Vine and as an extrinsic, against Python
+VINE=/path/to/vine bench/stark_check.sh 6 9  # the STARK on Fibonacci, against ref/stark_ref.py (2^9: ~40 s, ~2 GB)
+VINE=/path/to/vine bench/ledger_check.sh     # the ledger STARK on a small net (default 3:3, light): Vine's proof equals Python's and verifies
+                                             # (cases of 2^9 rows need --heap 24G, which the script does not pass)
+VINE=/path/to/vine bench/costs.sh            # every kernel's cost in the net, each checked against its reference (a few minutes, ~1.2 GB)
+python3 ref/segments.py 0 128 4              # Python prover: one reduction proved whole and in 4 segments
+VINE=/path/to/vine bench/segments_check.sh 0 128 4  # heavy: the same in Vine (minutes; the whole trace peaks near 14 GB; needs /usr/bin/time)
 ```
 
 ## Results thus far
