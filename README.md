@@ -1,11 +1,12 @@
-# zkvine
+# zkVine
 
-Zero-knowledge proving kernels written in [Vine](https://github.com/VineLang/vine), measured
-on the IVM in interactions, depth and breadth.
+A system of zero-knowledge-proving kernels written in [Vine](https://github.com/VineLang/vine), measured on the IVM in interactions, depth and breadth.
 
-State: an experiment. Two fields, an extension field, three NTTs (one in natural-order layout), low-degree extension, a Merkle tree, the commit phase of FRI, SHA-256 and Poseidon2 exist
-and agree with their references.
-Nothing here is constant-time or reviewed, and nothing should be used to protect anything.
+<img width="1280" height="720" alt="image" src="https://github.com/user-attachments/assets/36b92107-d2b6-4ac8-b5ab-a759dd603667" />
+
+**Status ~2026.12.4:  the code is experimental and non-hiding.  We have implemented two fields, an extension field, three NTTs (one in natural-order layout), low-degree extension, a Merkle tree, and the commit phase of FRI, SHA-256 and Poseidon2.**
+
+Start with the [explainer](./docs/explainer.md).
 
 ## Contents
 
@@ -33,7 +34,7 @@ Nothing here is constant-time or reviewed, and nothing should be used to protect
 | `bench/costs.sh`, `docs/costs.md` | The cost table of every kernel in the net, in one command, and a write-up of it |
 | `NOTES.md` | Results, open questions, status log |
 
-## Run
+## Using it
 
 Needs a `vine` binary built from VineLang/vine (tested at commit `cf0c325`) and Python 3.
 The scripts that use an extrinsic also need `runner/` built, which needs a checkout or
@@ -56,13 +57,12 @@ vine test tests/poseidon2_test.vi --lib zkvine  # Poseidon2: the published vecto
 VINE=/path/to/vine bench/poseidon2_check.sh  # Poseidon2 in Vine and as an extrinsic, against Python
 ```
 
-## Result so far
+## Results thus far
 
 At n = 2¹⁶ the list NTT runs at depth 4,196,177 and breadth 22; the tree NTT at depth 1,317
 and breadth 45,230, with 38% fewer interactions (re-measured 2026-11-23, after the root of
-unity changed). The table and its conditions are in `NOTES.md`.
+unity changed). The table with its conditions are given in [`NOTES.md`](NOTES.md).
 
 ## Licence
 
-MIT (see `LICENSE`), © 2026 N. E. Davis / Sigilante. The Poseidon2 round constants are
-read from RISC Zero's published `risc0-zkp` crate (Apache-2.0) by `tools/gen_poseidon2.py`.
+MIT (see `LICENSE`), © 2026 N. E. Davis / Sigilante for [ZeroAttest](https://zeroattest.com). The Poseidon2 round constants are read from RISC Zero's published `risc0-zkp` crate (Apache-2.0) by `tools/gen_poseidon2.py`.
